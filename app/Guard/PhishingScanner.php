@@ -109,7 +109,11 @@ class PhishingScanner
             return false;
         }
 
-        $raw = (string) @file_get_contents($path, false, null, 0, self::READ_BYTES);
+        // Only the account's own files: a link it planted to a system file is not read (and not shown on screen).
+        $raw = app(AccountFiles::class)->read((string) $mailbox->cpanel_user, $path, self::READ_BYTES);
+        if ($raw === null) {
+            return false;
+        }
         [$headerText, $body] = array_pad(preg_split("/\r?\n\r?\n/", $raw, 2), 2, '');
         $headers = $this->headers($headerText);
         [$fromName, $fromAddress] = $this->rules->address($headers['from'] ?? '');

@@ -241,7 +241,49 @@ class Server
 
             return;
         }
+        if (! AccountFiles::validUser($cpanelUser)) {
+            return;
+        }
         $this->run(['su', '-s', '/bin/sh', $cpanelUser, '-c', escapeshellarg($saLearn).' '.($spam ? '--spam' : '--ham').' -- '.escapeshellarg($file)], allowFailure: true);
+    }
+
+    /**
+     * Writes a file inside an account's home with that account's own rights (root switches to it first),
+     * so a link the account planted can only lead somewhere the account may already write.
+     */
+    public function writeAsAccount(string $cpanelUser, string $file, string $content): void
+    {
+        if (Edition::lite()) {
+            is_dir(dirname($file)) || mkdir(dirname($file), 0700, true);
+            file_put_contents($file, $content);
+
+            return;
+        }
+        $this->asAccount($cpanelUser, 'umask 077; mkdir -p -- '.escapeshellarg(dirname($file)).' && cat > '.escapeshellarg($file), $content);
+    }
+
+    /**
+     * Moves an email into a Maildir folder ("<folder>/cur") with the account's own rights, so a folder the
+     * account swapped for a link cannot make root put the file somewhere else. Returns the new path.
+     */
+    public function moveAsAccount(string $cpanelUser, string $source, string $targetDir): string
+    {
+        $target = $targetDir.'/'.basename($source);
+        $folder = dirname($targetDir);
+        if (Edition::lite()) {
+            foreach ([$targetDir, $folder.'/new', $folder.'/tmp'] as $dir) {
+                is_dir($dir) || mkdir($dir, 0700, true);
+            }
+            if (! rename($source, $target)) {
+                throw new RuntimeException('Could not move the email.');
+            }
+
+            return $target;
+        }
+        $dirs = implode(' ', array_map('escapeshellarg', [$targetDir, $folder.'/new', $folder.'/tmp']));
+        $this->asAccount($cpanelUser, "umask 077; mkdir -p -- {$dirs} && mv -- ".escapeshellarg($source).' '.escapeshellarg($target));
+
+        return $target;
     }
 
     /** @param  array<string, string>  $attachments  file name => contents (a PDF report, for example) */
@@ -259,6 +301,9 @@ class Server
     private function uapi(string $cpanelUser, string $module, string $function, array $args = []): mixed
     {
         // Root names the account; Lite already runs as it (and may not name one).
+        if (! Edition::lite() && ! AccountFiles::validUser($cpanelUser)) {
+            throw new RuntimeException('Not a valid cPanel account name.');
+        }
         $command = Edition::lite() ? ['uapi', '--output=json', $module, $function] : ['uapi', '--user='.$cpanelUser, '--output=json', $module, $function];
         foreach ($args as $key => $value) {
             $command[] = $key.'='.$value;
@@ -294,12 +339,22 @@ class Server
         }
     }
 
+    /** Runs a short shell line as the cPanel account (never as root); every value in it is already quoted. */
+    private function asAccount(string $cpanelUser, string $line, ?string $input = null): void
+    {
+        if (! AccountFiles::validUser($cpanelUser)) {
+            throw new RuntimeException('Not a valid cPanel account name.');
+        }
+        $this->run(['su', '-s', '/bin/sh', $cpanelUser, '-c', $line], input: $input);
+    }
+
     /** @param  list<string>  $command */
-    private function run(array $command, bool $allowFailure = false): string
+    private function run(array $command, bool $allowFailure = false, ?string $input = null): string
     {
         // Cron's PATH is short (no /usr/sbin, where cPanel's whmapi1 lives), so give every command the full one.
         $process = Process::timeout(60)
             ->env(['PATH' => '/usr/local/cpanel/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'])
+            ->input($input)
             ->run($command);
         if (! $allowFailure && ! $process->successful()) {
             throw new RuntimeException($command[0].' failed: '.trim($process->errorOutput() ?: $process->output()));

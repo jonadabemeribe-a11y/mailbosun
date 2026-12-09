@@ -77,7 +77,10 @@ class Accounts
             }, (array) config('guard.accounts')));
         }
 
+        // The screen can write these rows, and the root watcher acts on them: an account name that is not a
+        // real cPanel name ("../..", "-c ...") or a domain with a slash is never watched.
         return WatchedDomain::query()->present()->where('watched', true)->where('mail_here', true)->orderBy('id')->get(['cpanel_user', 'domain'])
-            ->map(fn (WatchedDomain $row) => [$row->cpanel_user, strtolower($row->domain)])->all();
+            ->filter(fn (WatchedDomain $row) => AccountFiles::validUser((string) $row->cpanel_user) && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', (string) $row->domain) === 1)
+            ->map(fn (WatchedDomain $row) => [$row->cpanel_user, strtolower($row->domain)])->values()->all();
     }
 }

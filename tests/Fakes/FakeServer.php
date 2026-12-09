@@ -60,6 +60,26 @@ class FakeServer extends Server
         $this->passwords[$email] = $password;
     }
 
+    /** Done directly here (tests are not root); the real server switches to the account first. */
+    public function writeAsAccount(string $cpanelUser, string $file, string $content): void
+    {
+        $this->calls[] = "write_as {$cpanelUser} ".basename($file);
+        is_dir(dirname($file)) || mkdir(dirname($file), 0700, true);
+        file_put_contents($file, $content);
+    }
+
+    public function moveAsAccount(string $cpanelUser, string $source, string $targetDir): string
+    {
+        $this->calls[] = "move_as {$cpanelUser} ".basename($source);
+        foreach ([$targetDir, dirname($targetDir).'/new', dirname($targetDir).'/tmp'] as $dir) {
+            is_dir($dir) || mkdir($dir, 0700, true);
+        }
+        $target = $targetDir.'/'.basename($source);
+        rename($source, $target);
+
+        return $target;
+    }
+
     public function deleteForwarder(string $cpanelUser, string $address, string $target): void
     {
         $this->calls[] = "delete_forwarder {$address} {$target}";

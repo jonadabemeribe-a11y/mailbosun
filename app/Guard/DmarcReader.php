@@ -49,11 +49,15 @@ class DmarcReader
                 if (DmarcReport::query()->where('message_key', $key)->exists()) {
                     continue;
                 }
-                $this->readFile($file, $key);
+                $this->readFile($file, $key, (string) $mailbox->cpanel_user);
                 $read++;
-                // Opened: moved out of "new", as a mail app would, so the mailbox never looks abandoned.
+                // Opened: moved out of "new", as a mail app would, so the mailbox never looks abandoned (as the account).
                 if ($folder === 'new' && is_dir("{$maildir}/cur")) {
-                    @rename($file, "{$maildir}/cur/".basename($file));
+                    try {
+                        $this->mover->moveToFolder($mailbox, $file, "{$maildir}/cur");
+                    } catch (Throwable) {
+                        // Left in "new": read again next time is harmless (the report is already kept).
+                    }
                 }
             }
         }
@@ -62,10 +66,11 @@ class DmarcReader
     }
 
     /** Reads one report email (any problem is kept with it, and the next one is read). */
-    public function readFile(string $file, string $key): DmarcReport
+    public function readFile(string $file, string $key, ?string $cpanelUser = null): DmarcReport
     {
         try {
-            $raw = (string) file_get_contents($file, false, null, 0, self::MAX_BYTES);
+            $raw = $cpanelUser === null ? (string) file_get_contents($file, false, null, 0, self::MAX_BYTES)
+                : (app(AccountFiles::class)->read($cpanelUser, $file, self::MAX_BYTES) ?? throw new RuntimeException('Not a file of the mailbox\'s own.'));
             $xml = $this->reportXml($raw);
 
             return $this->store($xml, $key);

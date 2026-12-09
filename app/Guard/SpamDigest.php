@@ -55,7 +55,10 @@ class SpamDigest
                 if (! $file->isFile() || $file->getMTime() < $since) {
                     continue;
                 }
-                $head = (string) @file_get_contents($file->getPathname(), false, null, 0, self::READ_BYTES);
+                $head = app(AccountFiles::class)->read((string) $mailbox->cpanel_user, $file->getPathname(), self::READ_BYTES);
+                if ($head === null) {
+                    continue;
+                }
                 $header = fn (string $name) => preg_match('/^'.$name.':\s*(.*(?:\r?\n[ \t].*)*)/mi', $head, $m) ? trim((string) @iconv_mime_decode(preg_replace('/\r?\n[ \t]+/', ' ', $m[1]), ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8')) : '';
                 $items[] = [
                     'time' => $file->getMTime(),

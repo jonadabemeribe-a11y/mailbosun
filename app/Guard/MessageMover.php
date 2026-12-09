@@ -15,9 +15,27 @@ class MessageMover
 {
     public function __construct(private Server $server) {}
 
+    /**
+     * The mailbox's folder. The account, domain and name come from the database, which the screen can
+     * write to, so they are checked here: no slashes, no "..", nothing that leads out of /home/<account>/mail.
+     */
     public function maildir(Mailbox $mailbox): string
     {
-        return rtrim(config('guard.paths.home'), '/')."/{$mailbox->cpanel_user}/mail/{$mailbox->domain}/{$mailbox->localPart()}";
+        $user = (string) $mailbox->cpanel_user;
+        $domain = (string) $mailbox->domain;
+        $local = $mailbox->localPart();
+        if (! AccountFiles::validUser($user) || ! preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i', $domain)
+            || ! preg_match('/^[a-z0-9!#$%&*+=?^_`{|}~-]+(\.[a-z0-9!#$%&*+=?^_`{|}~-]+)*$/i', $local)) {
+            throw new RuntimeException('The mailbox name is not valid, so MailBosun will not touch its folder.');
+        }
+
+        return rtrim(config('guard.paths.home'), '/')."/{$user}/mail/{$domain}/{$local}";
+    }
+
+    /** Moves one file of the mailbox into another of its folders, as the account (see Server::moveAsAccount). */
+    public function moveToFolder(Mailbox $mailbox, string $file, string $targetDir): string
+    {
+        return $this->server->moveAsAccount((string) $mailbox->cpanel_user, $file, $targetDir);
     }
 
     public function toSpam(PhishingMessage $message): string
@@ -87,10 +105,7 @@ class MessageMover
                 if (! is_dir($maildir.'/cur')) {
                     throw new RuntimeException('The Inbox folder is missing.');
                 }
-                $target = $maildir.'/cur/'.basename($file);
-                if (! rename($file, $target)) {
-                    throw new RuntimeException('Could not move the email.');
-                }
+                $target = $this->server->moveAsAccount($mailbox->cpanel_user, $file, $maildir.'/cur');
                 $this->server->learn($mailbox->cpanel_user, $target, spam: false);
 
                 return 'Put back in the Inbox (and the spam filter learned it is genuine)';
@@ -146,18 +161,8 @@ class MessageMover
             throw new RuntimeException('The email is no longer where it was (it may have been read and moved or deleted).');
         }
 
-        foreach ([dirname($targetDir), $targetDir, dirname($targetDir).'/new', dirname($targetDir).'/tmp'] as $dir) {
-            if (! is_dir($dir)) {
-                mkdir($dir, 0700, true);
-                @chown($dir, $message->mailbox->cpanel_user);
-                @chgrp($dir, $message->mailbox->cpanel_user);
-            }
-        }
-
-        $target = $targetDir.'/'.basename($source);
-        if (! rename($source, $target)) {
-            throw new RuntimeException('Could not move the email.');
-        }
+        // As the account itself: a folder it swapped for a link cannot send the file anywhere it could not already write.
+        $target = $this->server->moveAsAccount($message->mailbox->cpanel_user, $source, $targetDir);
         $message->forceFill(['path' => $target])->save();
     }
 }

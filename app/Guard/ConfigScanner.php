@@ -168,7 +168,8 @@ class ConfigScanner
     {
         foreach (Mailbox::query()->where('cpanel_user', $user)->where('domain', $domain)->active()->get() as $mailbox) {
             $file = $this->home($user)."/etc/{$domain}/{$mailbox->localPart()}/filter";
-            $content = is_readable($file) ? (string) file_get_contents($file) : '';
+            // The account's own file only: a link to a system file would put its text on the screen.
+            $content = app(AccountFiles::class)->read($user, $file, 64 * 1024) ?? '';
             $key = "filter:{$mailbox->email}";
             $previous = GuardState::read($key);
             if ($previous !== null && $previous !== sha1($content)) {
@@ -186,15 +187,21 @@ class ConfigScanner
     private function identities(string $user, string $domain, bool $first): void
     {
         foreach (Mailbox::query()->where('cpanel_user', $user)->where('domain', $domain)->active()->get() as $mailbox) {
-            $db = $this->home($user)."/etc/{$domain}/{$mailbox->localPart()}.rcube.db";
-            if (! is_readable($db)) {
+            // Copied first, and only when it is the account's own file (not a link to someone else's webmail).
+            $data = app(AccountFiles::class)->read($user, $this->home($user)."/etc/{$domain}/{$mailbox->localPart()}.rcube.db", 20 * 1024 * 1024);
+            if ($data === null) {
                 continue;
             }
+            $db = tempnam(sys_get_temp_dir(), 'mb-rcube');
             try {
+                file_put_contents($db, $data);
                 $pdo = new PDO('sqlite:'.$db, null, null, [PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY, PDO::ATTR_TIMEOUT => 2]);
                 $rows = $pdo->query('SELECT name, email, "reply-to" AS reply_to, bcc FROM identities WHERE del = 0 ORDER BY identity_id')->fetchAll(PDO::FETCH_ASSOC);
             } catch (Throwable) {
                 continue;
+            } finally {
+                $pdo = null;
+                @unlink($db);
             }
 
             $summary = collect($rows)->map(fn (array $r) => trim("{$r['name']} <{$r['email']}>".($r['reply_to'] ? " reply-to {$r['reply_to']}" : '').($r['bcc'] ? " bcc {$r['bcc']}" : '')))->implode("\n");

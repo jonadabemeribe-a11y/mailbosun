@@ -62,7 +62,11 @@ class AppServiceProvider extends ServiceProvider
     {
         $per = fn (string $name) => fn (Request $request) => $name.':'.($request->user()?->getAuthIdentifier() ?? $request->ip());
         RateLimiter::for('signed-links', fn (Request $request) => Limit::perMinute(20)->by($per('signed-links')($request)));
-        RateLimiter::for('phone-code', fn (Request $request) => Limit::perMinute(6)->by($per('phone-code')($request)));
+        // Six tries a minute, and 30 a day: at 6 a minute someone who has the password could guess a code within weeks.
+        RateLimiter::for('phone-code', fn (Request $request) => [
+            Limit::perMinute(6)->by($per('phone-code')($request)),
+            Limit::perDay(30)->by($per('phone-code-day')($request)),
+        ]);
         RateLimiter::for('push', fn (Request $request) => Limit::perMinute(20)->by($per('push')($request)));
         RateLimiter::for('map', fn (Request $request) => Limit::perMinute(120)->by($per('map')($request)));
         // Each server reports every 5 minutes; this leaves room for retries but not for guessing keys.
