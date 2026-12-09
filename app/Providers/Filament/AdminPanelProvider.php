@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Search\MailGuardSearch;
+use App\Guard\Edition;
 use App\Http\Middleware\RequireTwoFactor;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -54,7 +55,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             // The live map on its own page, filling the screen.
             ->navigationItems([
-                NavigationItem::make('Live map')->url('/live')->icon('heroicon-o-globe-europe-africa')->group('Monitor')->sort(1)
+                NavigationItem::make('Live map')->url('/live')->icon('heroicon-o-globe-europe-africa')->group('Monitor')->sort(1)->visible(fn () => ! Edition::lite())
                     ->isActiveWhen(fn () => request()->is('live')),
             ])
             // The menu starts collapsed to icons on a computer (and always closed on a phone); it opens while the mouse rests on it.

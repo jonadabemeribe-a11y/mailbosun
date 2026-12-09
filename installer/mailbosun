@@ -1,32 +1,37 @@
 #!/bin/bash
-# MailBosun on this server. Run as root.
+# MailBosun on this server: as root for MailBosun, as the cPanel account for MailBosun Lite.
 #
-#   mailbosun status                 is everything running? (watcher, live watcher, checks)
+#   mailbosun status                 is everything running? (watcher, checks)
 #   mailbosun update [release.tgz]   install the latest release (or the given file); settings and data are kept
 #   mailbosun user <email> <name> [--role=admin|responder|viewer]
 #                                    add a login for the screen, or reset one (emails a set-password link)
 #   mailbosun logs                   the watcher's last lines
 #   mailbosun uninstall [--purge]    lift MailBosun's blocks and remove it; --purge also deletes its database
 set -euo pipefail
-CONF=/etc/mailbosun/install.conf
-RUN=/usr/local/mailbosun
 
-[ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
-[ -f "$CONF" ] || { echo "MailBosun is not installed here ($CONF is missing)." >&2; exit 1; }
+if [ "$(id -u)" = 0 ]; then
+  CONF=/etc/mailbosun/install.conf EDITION=full RUN=/usr/local/mailbosun
+  INSTALLER=/etc/mailbosun/install.sh LOG=/var/log/mailbosun.log
+else
+  CONF="$HOME/.mailbosun/install.conf" EDITION=lite
+  INSTALLER="$HOME/.mailbosun/install.sh"
+fi
+[ -f "$CONF" ] || { echo "MailBosun is not installed for $(id -un) ($CONF is missing).$( [ "$EDITION" = lite ] && echo ' The full MailBosun is run as root.')" >&2; exit 1; }
 # shellcheck disable=SC1090
 . "$CONF"
+if [ "$EDITION" = lite ]; then RUN="$APP"; LOG="$APP/storage/logs/watcher.log"; fi
 artisan() { (cd "$RUN" && "$PHP" artisan "$@"); }
 
 case "${1:-help}" in
   status)
-    echo "Live watcher: $(systemctl is-active mailbosun-tail 2>/dev/null || true)"
+    [ "$EDITION" = full ] && echo "Live watcher: $(systemctl is-active mailbosun-tail 2>/dev/null || true)"
     echo "Watcher cron: $(crontab -l 2>/dev/null | grep -c 'mailbosun/artisan guard:run' || true) line(s)"
     echo "Screen:       https://$HOST"
     artisan guard:doctor
     ;;
   update)
     shift
-    bash /etc/mailbosun/install.sh --update ${1:+--release "$1"}
+    bash "$INSTALLER" --update ${1:+--release "$1"}
     ;;
   user)
     shift
@@ -34,30 +39,42 @@ case "${1:-help}" in
     artisan guard:user "$@"
     ;;
   logs)
-    tail -n 50 /var/log/mailbosun.log
+    tail -n 50 "$LOG"
     ;;
   uninstall)
     PURGE=0; [ "${2:-}" = "--purge" ] && PURGE=1
-    read -r -p "Remove MailBosun from this server$( [ $PURGE = 1 ] && echo ', including its database' )? Type yes: " answer </dev/tty
+    read -r -p "Remove MailBosun$( [ "$EDITION" = lite ] && echo ' Lite') $( [ $PURGE = 1 ] && echo 'and its database ')from here? Type yes: " answer </dev/tty
     [ "$answer" = yes ] || { echo "Nothing changed."; exit 1; }
     artisan guard:remove --force || echo "Could not undo every change: see above."
-    systemctl disable --now mailbosun-tail >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/mailbosun-tail.service /etc/logrotate.d/mailbosun; systemctl daemon-reload
     crontab -l 2>/dev/null | grep -v 'mailbosun/artisan' | crontab - || true
+    if [ "$EDITION" = full ]; then
+      systemctl disable --now mailbosun-tail >/dev/null 2>&1 || true
+      rm -f /etc/systemd/system/mailbosun-tail.service /etc/logrotate.d/mailbosun; systemctl daemon-reload
+    fi
     if [ $PURGE = 1 ]; then
-      uapi --user="$ACCT" Mysql delete_database name="$DB" >/dev/null
-      uapi --user="$ACCT" Mysql delete_user name="${ACCT}_mbrun" >/dev/null
-      uapi --user="$ACCT" Mysql delete_user name="${ACCT}_mbweb" >/dev/null
+      if [ "$EDITION" = full ]; then
+        uapi --user="$ACCT" Mysql delete_database name="$DB" >/dev/null
+        uapi --user="$ACCT" Mysql delete_user name="${ACCT}_mbrun" >/dev/null
+        uapi --user="$ACCT" Mysql delete_user name="${ACCT}_mbweb" >/dev/null
+      else
+        DBU=$(grep -E '^DB_USERNAME=' "$APP/.env" | cut -d= -f2-)
+        uapi Mysql delete_database name="$DB" >/dev/null
+        [ -z "$DBU" ] || uapi Mysql delete_user name="$DBU" >/dev/null
+      fi
       echo "Database $DB deleted."
     else
       echo "Database $DB kept (run again with --purge to delete it)."
     fi
-    rm -rf "$RUN" "$WEB"
+    if [ "$EDITION" = full ]; then
+      rm -rf "$RUN" "$WEB" /usr/local/bin/mailbosun /etc/mailbosun
+    else
+      rm -rf "$APP" "$HOME/.mailbosun"
+      find "$HOME/public_html" -maxdepth 1 -type l -lname "$APP/public" -delete 2>/dev/null || true
+      rm -f "$HOME/bin/mailbosun"
+    fi
     echo "Removed. The address $HOST still exists in cPanel: remove it there if you no longer want it."
-    rm -f /usr/local/bin/mailbosun
-    rm -rf /etc/mailbosun
     ;;
   *)
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
     ;;
 esac

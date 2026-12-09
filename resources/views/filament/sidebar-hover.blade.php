@@ -1,6 +1,6 @@
 {{--
     On a computer, the collapsed menu slides open while the mouse rests on it and closes when the
-    mouse leaves (as in the Keelsum ERP). A tap on a phone or tablet never opens it this way.
+    mouse leaves. A tap on a phone or tablet never opens it this way.
 --}}
 <script>
     (function () {

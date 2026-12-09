@@ -3,12 +3,19 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Support\ChartLook;
+use App\Guard\Edition;
 use App\Models\IncomingMessage;
 use Filament\Widgets\ChartWidget;
 
 /** Incoming mail per day for two weeks: delivered, sent to Spam, refused at the door. */
 class MailOutcomes extends ChartWidget
 {
+    /** Built on the server's logs, which MailBosun Lite cannot read. */
+    public static function canView(): bool
+    {
+        return ! Edition::lite();
+    }
+
     protected static ?int $sort = 4;
 
     protected int|string|array $columnSpan = ['default' => 'full', 'xl' => 2];

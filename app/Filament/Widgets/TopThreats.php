@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Resources\LoginEventResource;
 use App\Guard\Countries;
+use App\Guard\Edition;
 use App\Models\BlockedIp;
 use App\Models\LoginEvent;
 use Filament\Widgets\Widget;
@@ -12,6 +13,12 @@ use Illuminate\Support\Carbon;
 /** The addresses that tried the most wrong passwords in the last 24 hours, and whether they are blocked. */
 class TopThreats extends Widget
 {
+    /** Built on the server's logs, which MailBosun Lite cannot read. */
+    public static function canView(): bool
+    {
+        return ! Edition::lite();
+    }
+
     protected static string $view = 'filament.widgets.top-threats';
 
     protected static ?int $sort = 7;

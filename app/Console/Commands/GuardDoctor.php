@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Guard\Edition;
 use App\Guard\Server;
 use App\Guard\Settings;
 use App\Guard\Status;
@@ -26,18 +27,29 @@ class GuardDoctor extends Command
     public function handle(Server $server, Settings $settings): int
     {
         $paths = (array) config('guard.paths');
-        foreach (['maillog' => 'Dovecot log (logins)', 'exim_log' => 'Exim log (mail in and out)', 'session_log' => 'cPanel session log (webmail logins)', 'login_log' => 'cPanel login log (webmail wrong passwords)'] as $key => $label) {
-            $file = (string) ($paths[$key] ?? '');
-            $this->check($label, is_readable($file), $file.(is_readable($file) ? '' : ' cannot be read (run as root?)'));
-        }
+        if (Edition::lite()) {
+            // One cPanel account: its own mail folder and cPanel's account API are all it needs.
+            $this->check('Edition', true, 'MailBosun Lite (one cPanel account, no root)');
+            $this->check('cPanel tool: uapi', is_executable('/usr/local/cpanel/bin/uapi'), '/usr/local/cpanel/bin/uapi');
+            foreach ((array) config('guard.accounts') as $account) {
+                $user = explode(':', (string) $account, 2)[0];
+                $mail = rtrim((string) ($paths['home'] ?? '/home'), '/')."/{$user}/mail";
+                $this->check("Mail folder of {$user}", is_readable($mail), $mail);
+            }
+        } else {
+            foreach (['maillog' => 'Dovecot log (logins)', 'exim_log' => 'Exim log (mail in and out)', 'session_log' => 'cPanel session log (webmail logins)', 'login_log' => 'cPanel login log (webmail wrong passwords)'] as $key => $label) {
+                $file = (string) ($paths[$key] ?? '');
+                $this->check($label, is_readable($file), $file.(is_readable($file) ? '' : ' cannot be read (run as root?)'));
+            }
 
-        foreach (['whmapi1' => '/usr/local/cpanel/bin/whmapi1', 'uapi' => '/usr/local/cpanel/bin/uapi', 'doveadm' => '/usr/bin/doveadm'] as $tool => $path) {
-            $this->check("cPanel tool: {$tool}", is_executable($path), $path);
-        }
+            foreach (['whmapi1' => '/usr/local/cpanel/bin/whmapi1', 'uapi' => '/usr/local/cpanel/bin/uapi', 'doveadm' => '/usr/bin/doveadm'] as $tool => $path) {
+                $this->check("cPanel tool: {$tool}", is_executable($path), $path);
+            }
 
-        $firewall = $server->firewall();
-        $firewallFound = $firewall === 'csf' ? is_executable('/usr/sbin/csf') : (is_executable('/usr/bin/firewall-cmd') || is_executable('/bin/firewall-cmd'));
-        $this->check('Firewall for blocking', $firewallFound, $firewallFound ? $firewall : 'neither CSF nor firewalld found: blocking addresses will not work', warnOnly: true);
+            $firewall = $server->firewall();
+            $firewallFound = $firewall === 'csf' ? is_executable('/usr/sbin/csf') : (is_executable('/usr/bin/firewall-cmd') || is_executable('/bin/firewall-cmd'));
+            $this->check('Firewall for blocking', $firewallFound, $firewallFound ? $firewall : 'neither CSF nor firewalld found: blocking addresses will not work', warnOnly: true);
+        }
 
         $geo = collect(explode(',', (string) ($paths['geoip'] ?? '')))->first(fn (string $file) => is_readable(trim($file)));
         $this->check('Location database', $geo !== null, $geo ?? 'none yet: the watcher downloads the free DB-IP one within a day', warnOnly: true);

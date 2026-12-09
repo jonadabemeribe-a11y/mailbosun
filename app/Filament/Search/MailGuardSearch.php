@@ -3,6 +3,7 @@
 namespace App\Filament\Search;
 
 use App\Filament\Pages\Senders;
+use App\Guard\Edition;
 use App\Models\SenderRule;
 use Filament\Facades\Filament;
 use Filament\GlobalSearch\DefaultGlobalSearchProvider;
@@ -64,7 +65,7 @@ class MailGuardSearch extends DefaultGlobalSearchProvider
             }
         }
 
-        if (str_contains('live map full screen world mail coming in going out', $needle)) {
+        if (! Edition::lite() && str_contains('live map full screen world mail coming in going out', $needle)) {
             $entries->prepend(new GlobalSearchResult('Live map', route('map.live'), ['Section' => 'Monitor']));
         }
 

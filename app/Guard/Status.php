@@ -30,7 +30,8 @@ class Status
     }
 
     /**
-     * The watcher runs every minute; five minutes without a run means it has stopped.
+     * The watcher runs every minute; five minutes without a run means it has stopped. Shared hosting
+     * (MailBosun Lite) often allows a cron job only every 5 or 15 minutes, so there it is given 20.
      *
      * @return array{0: 'good'|'warn'|'bad', 1: string}
      */
@@ -41,7 +42,7 @@ class Status
 
         return match (true) {
             $lastRun === null => ['bad', 'Watcher has not run yet'],
-            $lastRun->lt(now()->subMinutes(5)) => ['bad', 'Watcher stopped '.$lastRun->diffForHumans()],
+            $lastRun->lt(now()->subMinutes(Edition::lite() ? 20 : 5)) => ['bad', 'Watcher stopped '.$lastRun->diffForHumans()],
             ! empty($run['errors']) => ['warn', 'Watcher running with errors'],
             default => ['good', 'Watcher checked '.$lastRun->diffForHumans()],
         };

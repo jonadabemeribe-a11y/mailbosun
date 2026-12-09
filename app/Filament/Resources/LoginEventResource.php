@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Concerns\NotInLite;
 use App\Filament\Resources\LoginEventResource\Pages;
 use App\Filament\Support\GuardButtons;
 use App\Filament\Support\SearchesFromTheTopBar;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Every login and failed attempt, live. */
 class LoginEventResource extends Resource
 {
+    use NotInLite;
     use SearchesFromTheTopBar;
 
     protected static ?string $model = LoginEvent::class;

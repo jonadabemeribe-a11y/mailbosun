@@ -39,7 +39,13 @@ class CommandHeader extends Widget
         $days = array_slice((array) GuardState::read('score:history', []), -30, preserve_keys: true);
         $history = array_values(array_map('intval', $days));
         $historyLabels = array_map(fn ($day) => is_string($day) ? Carbon::parse($day)->format('j M') : '', array_keys($days));
-        $weekAgo = count($history) > 7 ? $history[count($history) - 8] : ($history[0] ?? null);
+        // A week back when there is that much history, otherwise the first day; nothing on the first day itself.
+        $weekAgo = match (true) {
+            count($history) > 7 => $history[count($history) - 8],
+            count($history) > 1 => $history[0],
+            default => null,
+        };
+        $changeLabel = count($history) > 7 ? 'in a week' : 'since '.($historyLabels[0] ?? '');
 
         return [
             'state' => $alerts['state'],
@@ -53,6 +59,7 @@ class CommandHeader extends Widget
             ...$score,
             'color' => SecurityScore::color($score['grade']),
             'change' => $weekAgo === null ? null : $score['score'] - $weekAgo,
+            'changeLabel' => $changeLabel,
             'history' => $history,
             'historyLabels' => $historyLabels,
             'top' => array_slice($score['items'], 0, 3),

@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Pages\Health;
 use App\Filament\Pages\Settings as SettingsPage;
+use App\Guard\Edition;
 use App\Guard\Settings;
 use App\Models\HealthCheck;
 use Filament\Widgets\Widget;
@@ -33,6 +34,15 @@ class Defences extends Widget
         'agent_enabled' => 'AI agent',
     ];
 
+    /** Lite has no log charts beside it, so it takes the whole row. @return int|string|array<string, int|string|null> */
+    public function getColumnSpan(): int|string|array
+    {
+        return Edition::lite() ? 'full' : $this->columnSpan;
+    }
+
+    /** Switches that do nothing in MailBosun Lite (they need the server's logs or firewall). */
+    private const NOT_IN_LITE = ['auto_lock', 'auto_block_ips', 'greylisting_enabled', 'reputation_auto_block', 'country_blocking_enabled'];
+
     /** @return array<string, mixed> */
     protected function getViewData(): array
     {
@@ -40,11 +50,12 @@ class Defences extends Widget
         $checks = HealthCheck::query()->orderByRaw("case status when 'fail' then 0 when 'warn' then 1 else 2 end")->orderBy('check')->get();
 
         return [
-            'switches' => collect(self::SWITCHES)->map(fn (string $label, string $key) => ['label' => $label, 'on' => (bool) $settings->get($key)])->values()->all(),
+            'switches' => collect(self::SWITCHES)->except(Edition::lite() ? self::NOT_IN_LITE : [])->map(fn (string $label, string $key) => ['label' => $label, 'on' => (bool) $settings->get($key)])->values()->all(),
             'checks' => $checks,
             'passing' => $checks->where('status', 'ok')->count(),
             'settingsUrl' => SettingsPage::getUrl(),
             'healthUrl' => Health::getUrl(),
+            'wide' => Edition::lite(),
         ];
     }
 }

@@ -8,6 +8,7 @@ use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\ReportPdfController;
 use App\Http\Controllers\SpamReleaseController;
 use App\Http\Controllers\TwoFactorController;
+use App\Http\Middleware\FullEditionOnly;
 use App\Http\Middleware\RequireTwoFactor;
 use App\Models\Alert;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
@@ -50,7 +51,7 @@ Route::middleware(['auth', RequireTwoFactor::class, 'throttle:push'])->group(fun
 });
 
 // The live mail map: the full-screen page and what it asks for while open.
-Route::middleware(['auth', RequireTwoFactor::class])->group(function () {
+Route::middleware(['auth', RequireTwoFactor::class, FullEditionOnly::class])->group(function () {
     Route::get('/live', [MailMapController::class, 'page'])->name('map.live');
     Route::middleware('throttle:map')->group(function () {
         Route::get('/map/since', [MailMapController::class, 'since'])->name('map.since');

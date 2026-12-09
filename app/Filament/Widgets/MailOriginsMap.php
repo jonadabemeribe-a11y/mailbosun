@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Guard\Edition;
 use App\Guard\MailMapData;
 use Filament\Widgets\Widget;
 
@@ -13,6 +14,12 @@ use Filament\Widgets\Widget;
  */
 class MailOriginsMap extends Widget
 {
+    /** Built on the server's logs, which MailBosun Lite cannot read. */
+    public static function canView(): bool
+    {
+        return ! Edition::lite();
+    }
+
     protected static string $view = 'filament.widgets.mail-origins-map';
 
     protected static ?int $sort = 2;

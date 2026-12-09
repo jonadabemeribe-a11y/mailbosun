@@ -11,6 +11,19 @@
                 <span>{{ $domains }} {{ str('domain')->plural($domains) }} · {{ $accounts }} email {{ str('account')->plural($accounts) }} watched</span>
                 <span>{{ now(config('guard.timezone'))->format('D j M, g:i a') }}</span>
             </div>
+            @if (\App\Guard\Edition::lite())
+                <div x-data="{ open: false }" class="mg-meta" style="margin-top:10px; display:block;">
+                    <span class="mg-pill" style="padding:2px 9px; font-size:11.5px;">Lite</span>
+                    Watching this hosting account's mailboxes.
+                    <button type="button" class="mg-link" x-on:click="open = ! open" x-text="open ? 'Hide' : 'What is left out?'" style="font-size:inherit;"></button>
+                    <ul x-show="open" x-collapse style="margin:8px 0 0; padding-left:18px; list-style:disc; display:grid; gap:3px;">
+                        @foreach (\App\Guard\Edition::LITE_MISSING as $missing)
+                            <li>{{ $missing }}</li>
+                        @endforeach
+                        <li style="list-style:none; margin-left:-18px; margin-top:4px;">These need the server's own logs and firewall: install the full MailBosun as root on a VPS or dedicated server, or ask your host to.</li>
+                    </ul>
+                </div>
+            @endif
         </section>
 
         <section>
@@ -31,7 +44,7 @@
                         <span class="mg-trend" style="color: {{ $change > 0 ? 'var(--mg-good)' : ($change < 0 ? 'var(--mg-bad)' : 'var(--mg-muted)') }}">
                             {{ $change > 0 ? '▲ +'.$change : ($change < 0 ? '▼ '.$change : 'No change') }}
                         </span>
-                        <span class="mg-eyebrow"> in a week</span>
+                        <span class="mg-eyebrow"> {{ $changeLabel }}</span>
                     @endif
                     @if (count($history) > 1)
                         <span style="display:block; width:120px; margin-top:4px;">

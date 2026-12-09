@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Support\ChartLook;
 use App\Guard\Countries;
+use App\Guard\Edition;
 use App\Guard\Settings;
 use App\Models\LoginEvent;
 use Filament\Widgets\ChartWidget;
@@ -11,6 +12,12 @@ use Filament\Widgets\ChartWidget;
 /** Where logins came from in the last 24 hours (people, not Outlook/Gmail fetching mail), home and abroad told apart. */
 class LoginCountries extends ChartWidget
 {
+    /** Built on the server's logs, which MailBosun Lite cannot read. */
+    public static function canView(): bool
+    {
+        return ! Edition::lite();
+    }
+
     protected static ?int $sort = 5;
 
     protected int|string|array $columnSpan = ['default' => 'full', 'lg' => 1];

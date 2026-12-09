@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Concerns\NotInLite;
 use App\Filament\Resources\OutgoingDeliveryResource\Pages;
 use App\Filament\Support\SearchesFromTheTopBar;
 use App\Guard\Countries;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Where the company's email went: each outside address, the mail server that received it, where that server is, and whether it took the email. */
 class OutgoingDeliveryResource extends Resource
 {
+    use NotInLite;
     use SearchesFromTheTopBar;
 
     protected static ?string $model = OutgoingDelivery::class;

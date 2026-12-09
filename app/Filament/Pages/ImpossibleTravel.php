@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\NotInLite;
 use App\Filament\Resources\LoginEventResource;
 use App\Filament\Resources\MailboxResource;
 use App\Guard\Countries;
@@ -15,6 +16,8 @@ use Illuminate\Support\Carbon;
  */
 class ImpossibleTravel extends Page
 {
+    use NotInLite;
+
     protected static ?string $navigationIcon = 'heroicon-o-paper-airplane';
 
     protected static ?string $navigationGroup = 'Threats';

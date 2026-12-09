@@ -17,14 +17,22 @@ Email security for cPanel/WHM servers. MailBosun watches every login and every e
 ## What it needs
 
 - A cPanel/WHM server (AlmaLinux, Rocky, CloudLinux) with Exim and Dovecot, as cPanel sets them up
-- Root access (MailBosun reads the mail logs and manages the firewall)
+- Root access (MailBosun reads the mail logs and manages the firewall). On shared hosting without root, you get MailBosun Lite instead (see below)
 - PHP 8.3 or 8.4 from EasyApache 4, with `pdo_mysql`, `intl` and `gmp` (or `bcmath`) and the usual extensions; the installer checks
 - MySQL or MariaDB (cPanel's)
 - CSF or firewalld, to block attackers
 
 ## Install
 
-As root on the server:
+One installer for both editions: it looks at where it runs and installs the one that fits.
+
+| Where you run it | What it installs |
+|---|---|
+| As root on your own cPanel/WHM server (VPS or dedicated) | **MailBosun**: the whole server |
+| As a cPanel account on shared hosting (no root) | **MailBosun Lite**: that account's mailboxes |
+| Anywhere else | Nothing; it explains what is supported |
+
+As root on the server (or, on shared hosting, in cPanel > Advanced > Terminal):
 
 ```bash
 curl -fsSL https://github.com/jonadabemeribe-a11y/mailbosun/releases/latest/download/install.sh -o install.sh
@@ -41,6 +49,18 @@ It asks for the email domain, company name, time zone and who gets alerts, then:
 **MailBosun starts watch-only.** It records, alerts and reports, but changes nothing on the server and touches no account until you switch each protection on in **Settings**: automatic blocking, account locking, phishing moves, spam settings, the password rule.
 
 The questions can be answered on the command line instead: `bash install.sh --help`.
+
+### MailBosun Lite (shared hosting)
+
+Shared hosting gives no access to the server's logs or firewall, so Lite does what one cPanel account can:
+phishing and payment-fraud detection in the account's own mailboxes (moving them to Spam, blocking senders),
+the health checks, forwarders and unused accounts, the password rule, DMARC reports, the security score,
+reports and alerts. It cannot see logins (wrong passwords, logins from abroad), block attackers' addresses,
+show the live map or send "Was this you?" emails, and its screen says so.
+
+It installs into `~/mailbosun` with one database and a cron job in the account (cPanel > Cron Jobs if the host
+does not allow `crontab`), and needs PHP 8.3 or 8.4 from the host. The command is `~/bin/mailbosun`, with the
+same words as below. To get everything, install the full MailBosun as root on a VPS, or ask your host to.
 
 ## Day to day
 

@@ -69,18 +69,20 @@ class HealthCheck
             $record($label, 'Certificates', $status, $detail);
         }
 
-        // 4. The server itself.
-        $free = @disk_free_space('/');
-        $total = @disk_total_space('/');
-        if ($free !== false && $total) {
-            $share = $free / $total;
-            $record('Disk space', 'Server', $share < 0.05 ? 'fail' : ($share < 0.15 ? 'warn' : 'ok'), round($free / 1e9).' GB free ('.round($share * 100).'%)');
-        }
-        try {
-            $queue = (int) trim(Process::timeout(30)->env(['PATH' => '/usr/sbin:/usr/bin:/sbin:/bin'])->run(['exim', '-bpc'])->output());
-            $record('Mail queue', 'Server', $queue > 200 ? 'fail' : ($queue > 50 ? 'warn' : 'ok'), "{$queue} emails waiting to go out");
-        } catch (Throwable) {
-            // Not on a mail server (tests).
+        // 4. The server itself (not in Lite: a shared server's disk and queue belong to the host).
+        if (! Edition::lite()) {
+            $free = @disk_free_space('/');
+            $total = @disk_total_space('/');
+            if ($free !== false && $total) {
+                $share = $free / $total;
+                $record('Disk space', 'Server', $share < 0.05 ? 'fail' : ($share < 0.15 ? 'warn' : 'ok'), round($free / 1e9).' GB free ('.round($share * 100).'%)');
+            }
+            try {
+                $queue = (int) trim(Process::timeout(30)->env(['PATH' => '/usr/sbin:/usr/bin:/sbin:/bin'])->run(['exim', '-bpc'])->output());
+                $record('Mail queue', 'Server', $queue > 200 ? 'fail' : ($queue > 50 ? 'warn' : 'ok'), "{$queue} emails waiting to go out");
+            } catch (Throwable) {
+                // Not on a mail server (tests).
+            }
         }
 
         foreach (Check::query()->where('status', 'fail')->get() as $failed) {

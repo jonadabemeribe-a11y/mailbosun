@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Resources\LoginEventResource;
+use App\Guard\Edition;
 use App\Models\LoginEvent;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
@@ -10,6 +11,12 @@ use Filament\Widgets\TableWidget;
 /** The latest logins and failed attempts as they happen. Refreshes every 10 seconds. */
 class LiveLogins extends TableWidget
 {
+    /** Built on the server's logs, which MailBosun Lite cannot read. */
+    public static function canView(): bool
+    {
+        return ! Edition::lite();
+    }
+
     protected static ?int $sort = 8;
 
     protected int|string|array $columnSpan = 'full';

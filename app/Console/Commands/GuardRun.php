@@ -10,6 +10,7 @@ use App\Guard\CountryBlocker;
 use App\Guard\DeliveryHealth;
 use App\Guard\Detector;
 use App\Guard\DmarcReader;
+use App\Guard\Edition;
 use App\Guard\HealthCheck;
 use App\Guard\Hub;
 use App\Guard\HubReport;
@@ -54,6 +55,9 @@ use Throwable;
 #[Description('Read the mail logs, act on requests and send alerts (root cron, every minute)')]
 class GuardRun extends Command
 {
+    /** Steps built on the server's logs, firewall or server-wide settings. */
+    public const NOT_IN_LITE = ['logs', 'ip_defense', 'reputation', 'greylist_trust', 'countries', 'login_check', 'delivery'];
+
     public function handle(Settings $settings, LogReader $reader, LogParser $parser, Detector $detector, MailFlow $flow, ActionRunner $actions, ConfigScanner $config, PhishingScanner $phishing, PasswordRule $passwords, Protections $protections, Notifier $notifier): int
     {
         if (! config('guard.runner')) {
@@ -101,6 +105,11 @@ class GuardRun extends Command
             'prune' => fn () => $this->every('prune', 24 * 60, fn () => $this->prune($settings)),
             'locations' => fn () => config('guard.location_updates') ? $this->every('locations', 24 * 60, fn () => app(LocationDatabase::class)->refreshIfOld()) : null,
         ];
+
+        // Lite (one cPanel account, no root) cannot read the server's logs or use its firewall.
+        if (Edition::lite()) {
+            $steps = array_diff_key($steps, array_flip(self::NOT_IN_LITE));
+        }
 
         $errors = [];
         foreach ($steps as $name => $step) {

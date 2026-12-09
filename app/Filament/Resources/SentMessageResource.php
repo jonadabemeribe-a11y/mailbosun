@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Concerns\NotInLite;
 use App\Filament\Resources\SentMessageResource\Pages;
 use App\Filament\Support\GuardButtons;
 use App\Filament\Support\SearchesFromTheTopBar;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Every email staff accounts sent, live: who, to how many outside people, and from where. */
 class SentMessageResource extends Resource
 {
+    use NotInLite;
     use SearchesFromTheTopBar;
 
     protected static ?string $model = SentMessage::class;

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Concerns\NotInLite;
 use App\Filament\Resources\IncomingMessageResource\Pages;
 use App\Filament\Support\GuardButtons;
 use App\Filament\Support\SearchesFromTheTopBar;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Every email that arrived from outside or was refused at the door, live, with buttons to block senders. */
 class IncomingMessageResource extends Resource
 {
+    use NotInLite;
     use SearchesFromTheTopBar;
 
     protected static ?string $model = IncomingMessage::class;

@@ -82,6 +82,19 @@ class DashboardTest extends TestCase
         Livewire::test(CommandHeader::class)->assertSee('1 critical alert')->assertSee('Something needs your attention now');
     }
 
+    public function test_the_score_change_is_shown_only_against_an_earlier_day_and_says_which(): void
+    {
+        GuardState::write('score:history', [today()->toDateString() => 40]);
+        Livewire::test(CommandHeader::class)->assertDontSee('in a week')->assertDontSee('since');
+
+        GuardState::write('score:history', ['2026-12-03' => 40, today()->toDateString() => 60]);
+        Livewire::test(CommandHeader::class)->assertSee('since 3 Dec')->assertDontSee('in a week');
+
+        $days = collect(range(9, 0))->mapWithKeys(fn (int $back) => [today()->subDays($back)->toDateString() => 50])->all();
+        GuardState::write('score:history', $days);
+        Livewire::test(CommandHeader::class)->assertSee('in a week');
+    }
+
     public function test_top_threats_add_up_each_address_and_say_which_are_blocked(): void
     {
         $this->login('45.1.1.1', 'RU', 10);

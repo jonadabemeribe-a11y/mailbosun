@@ -1,15 +1,18 @@
 #!/bin/bash
-# MailBosun installer for cPanel/WHM servers. Run as root:
+# MailBosun installer for cPanel servers. It looks at where it runs and installs the edition that fits:
+#
+#   as root on a cPanel/WHM server (VPS or dedicated)   MailBosun: the whole server
+#   as a cPanel account on shared hosting (no root)     MailBosun Lite: that account's mailboxes
 #
 #   bash install.sh                                     (asks a few questions)
 #   bash install.sh --domain example.com --company "Example Ltd" --alert-email it@example.com \
 #        --admin-email you@example.com --admin-name "Your Name" --yes
 #
-# It makes two copies of MailBosun:
-#   the screen   /home/<account>/mailbosun   run by the cPanel account that owns the domain, at https://security.<domain>
-#   the watcher  /usr/local/mailbosun        root only: reads the mail logs every minute and acts on the server
-# MailBosun starts WATCH-ONLY: it records, alerts and reports, and changes nothing on the server until
-# each protection is switched on in Settings. Run it again to update; "mailbosun uninstall" removes it.
+# MailBosun makes two copies: the screen in /home/<account>/mailbosun (run by the cPanel account that owns
+# the domain, at https://security.<domain>) and the watcher in /usr/local/mailbosun (root only: reads the
+# mail logs every minute and acts on the server). Lite is one copy in the account's own mailbosun folder.
+# Both start WATCH-ONLY: they record, alert and report, and change nothing until each protection is
+# switched on in Settings. Run it again to update; "mailbosun uninstall" removes it.
 # Never prints a password or key.
 set -euo pipefail
 umask 077
@@ -21,7 +24,7 @@ RUN=/usr/local/mailbosun
 
 FRESH=0 DOMAIN="" COMPANY="" TIMEZONE="" ALERT_EMAIL="" ADMIN_EMAIL="" ADMIN_NAME="" HOST="" ACCT="" RELEASE="" YES=0 UPDATE=0
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
@@ -51,26 +54,260 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# ---------------------------------------------------------------------------
-# 1. Is this a server MailBosun can watch?
-# ---------------------------------------------------------------------------
-[ "$(id -u)" = 0 ] || die "Run this as root."
-[ -x /usr/local/cpanel/cpanel ] || die "cPanel/WHM was not found. MailBosun watches cPanel servers (Exim and Dovecot)."
-[ -f /var/log/exim_mainlog ] || warn "No /var/log/exim_mainlog yet: mail in and out will show once Exim writes it."
-command -v openssl >/dev/null || die "openssl is needed."
-command -v python3 >/dev/null || die "python3 is needed (cPanel servers have it)."
+# PHP 8.3/8.4 from EasyApache with the extensions MailBosun needs. $1: where to get what is missing.
+find_php() {
+  PHP=""
+  for v in 84 83; do
+    if [ -x "/opt/cpanel/ea-php$v/root/usr/bin/php" ]; then PHP="/opt/cpanel/ea-php$v/root/usr/bin/php"; PHPV="ea-php$v"; break; fi
+  done
+  [ -n "$PHP" ] || die "PHP 8.3 or 8.4 is needed (ea-php83 or ea-php84). $1"
+  local missing="" ext
+  for ext in pdo_mysql mbstring openssl curl dom xml intl fileinfo tokenizer ctype; do
+    "$PHP" -m | grep -qix "$ext" || missing="$missing $ext"
+  done
+  "$PHP" -m | grep -qixE 'gmp|bcmath' || missing="$missing gmp(or bcmath)"
+  [ -z "$missing" ] || die "$PHPV is missing:$missing. $1"
+}
 
-PHP=""
-for v in 84 83; do
-  if [ -x "/opt/cpanel/ea-php$v/root/usr/bin/php" ]; then PHP="/opt/cpanel/ea-php$v/root/usr/bin/php"; PHPV="ea-php$v"; break; fi
-done
-[ -n "$PHP" ] || die "PHP 8.3 or 8.4 from EasyApache is needed. Install it in WHM > EasyApache 4 (ea-php83 or ea-php84)."
-missing=""
-for ext in pdo_mysql mbstring openssl curl dom xml intl fileinfo tokenizer ctype; do
-  "$PHP" -m | grep -qix "$ext" || missing="$missing $ext"
-done
-"$PHP" -m | grep -qixE 'gmp|bcmath' || missing="$missing gmp(or bcmath)"
-[ -z "$missing" ] || die "$PHPV is missing:$missing. Add them in WHM > EasyApache 4, then run this again."
+# The release: a file given with --release, or the latest from GitHub, checked against its checksum.
+fetch_release() {
+  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+  if [ -n "$RELEASE" ] && [ -f "$RELEASE" ]; then
+    cp "$RELEASE" "$TMP/mailbosun.tgz"
+  else
+    say "Downloading ${RELEASE:-$RELEASE_URL}"
+    curl -fsSL "${RELEASE:-$RELEASE_URL}" -o "$TMP/mailbosun.tgz" || die "Could not download the release."
+    if curl -fsSL "${RELEASE:-$RELEASE_URL}.sha256" -o "$TMP/mailbosun.tgz.sha256" 2>/dev/null; then
+      (cd "$TMP" && echo "$(cut -d' ' -f1 mailbosun.tgz.sha256)  mailbosun.tgz" | sha256sum -c --quiet) || die "The download is damaged (checksum differs)."
+    fi
+  fi
+  # Releases list their files as "./artisan" (packed with "tar -C dir ."); accept "artisan" too.
+  tar -tzf "$TMP/mailbosun.tgz" > "$TMP/files" 2>/dev/null || die "That file is not a MailBosun release (not a .tgz)."
+  grep -qxE '(\./)?artisan' "$TMP/files" || die "That file is not a MailBosun release."
+}
+
+envget() { grep -E "^$1=" "$2" 2>/dev/null | head -1 | cut -d= -f2-; }
+
+# ===========================================================================
+# MailBosun Lite: one cPanel account on shared hosting, installed as that account (no root).
+# ===========================================================================
+install_lite() {
+  ACCT=$(id -un)
+  local HOMEDIR="${HOME:-}"
+  [ -n "$HOMEDIR" ] && [ -d "$HOMEDIR/mail" ] || die "This account has no mail folder ($HOMEDIR/mail). Run the installer as the cPanel account whose email you want protected."
+  local APP="$HOMEDIR/mailbosun" LCONF="$HOMEDIR/.mailbosun/install.conf" LOG="$HOMEDIR/mailbosun/storage/logs/watcher.log"
+  find_php "Ask your host to add it: Lite cannot install PHP itself."
+
+  # cPanel's account API, answered as JSON; PHP (already needed) reads the answers.
+  api() { uapi --output=json "$@" 2>/dev/null; }
+  pick() { "$PHP" -r '$r = json_decode(stream_get_contents(STDIN), true)["result"] ?? []; $d = $r["data"] ?? null; $x = $argv[2] ?? null; echo eval("return ".$argv[1].";") ?? "";' "$@"; }
+  okay() { pick '$r["status"] ?? 0 ? "ok" : "FAILED: ".implode(" ", (array) ($r["errors"] ?? ["no answer"]))'; }
+
+  if [ -f "$LCONF" ]; then
+    UPDATE=1
+    # shellcheck disable=SC1090
+    . "$LCONF"
+  fi
+
+  if [ "$UPDATE" = 0 ]; then
+    echo
+    say "This installs MailBosun Lite in the cPanel account '$ACCT'."
+    echo "    Lite checks this account's mailboxes for phishing and payment fraud (fake directors, look-alike"
+    echo "    suppliers, changed bank details), runs the daily health checks (blocklists, SPF/DKIM/DMARC,"
+    echo "    certificates), watches forwarders and unused accounts, reads DMARC reports and sends the reports."
+    echo "    It cannot see logins or block attackers' addresses: on shared hosting only the host can."
+    echo "    If this is your own VPS or dedicated server, stop now (Ctrl+C) and run this as root instead"
+    echo "    (log in as root, or type: sudo -i) to get the full MailBosun."
+    echo
+    local go=""
+    ask go "Install MailBosun Lite here? (yes/no)" "yes"
+    case "${go,,}" in y|yes) ;; *) die "Nothing installed." ;; esac
+
+    local MAIN
+    MAIN=$(api DomainInfo list_domains | pick '$d["main_domain"] ?? ""')
+    say "A few questions about the company MailBosun will protect."
+    ask DOMAIN "Main email domain" "$MAIN"
+    [ -n "$DOMAIN" ] || die "The email domain is needed."
+    DOMAIN="${DOMAIN,,}"
+    ask COMPANY "Company name" "$DOMAIN"
+    ask TIMEZONE "Company time zone (e.g. Africa/Lagos, Europe/London)" "UTC"
+    "$PHP" -r 'exit(in_array($argv[1], timezone_identifiers_list(), true) ? 0 : 1);' "$TIMEZONE" || die "Unknown time zone: $TIMEZONE"
+    ask ALERT_EMAIL "Email for alerts and the daily report" "it@$DOMAIN"
+    ask ADMIN_NAME "Your name (first login for the MailBosun screen)" "Administrator"
+    ask ADMIN_EMAIL "Your email (the set-password link goes here)" "$ALERT_EMAIL"
+    ask HOST "Web address for the MailBosun screen" "security.$DOMAIN"
+  fi
+
+  fetch_release
+
+  # Database: cPanel puts the account's prefix in front of the names.
+  local PREFIX DB DBU P_APP KEY SERVER_IP
+  PREFIX=$(api Mysql get_restrictions | pick '$d["prefix"] ?? ""')
+  [ -n "$PREFIX" ] || PREFIX="${ACCT}_"
+  DB="${DB:-${PREFIX}mailbosun}"; DBU="${PREFIX}mbapp"
+  if [ -f "$APP/.env" ]; then
+    say "Keeping the database $DB"
+    P_APP=$(envget DB_PASSWORD "$APP/.env"); KEY=$(envget APP_KEY "$APP/.env")
+  else
+    [ "$(api Mysql list_databases | pick 'in_array($x, array_column((array) $d, "database"), true) ? "yes" : ""' "$DB")" != yes ] \
+      || die "The database $DB exists but $APP/.env is missing. Restore it, or delete the database in cPanel > MySQL Databases to start again."
+    say "Creating the database $DB"
+    FRESH=1
+    P_APP="$(openssl rand -hex 24)"; KEY="base64:$(openssl rand -base64 32)"
+    echo "  database: $(api Mysql create_database name="$DB" | okay)"
+    echo "  login: $(api Mysql create_user name="$DBU" password="$P_APP" | okay)"
+    echo "  rights: $(api Mysql set_privileges_on_database user="$DBU" database="$DB" privileges='ALL PRIVILEGES' | okay)"
+  fi
+  SERVER_IP=$(api DomainInfo single_domain_data domain="$DOMAIN" | pick '$d["ip"] ?? ""')
+
+  say "Installing MailBosun Lite in $APP"
+  mkdir -p "$APP"
+  find "$APP" -mindepth 1 -maxdepth 1 ! -name .env ! -name storage -exec rm -rf {} +
+  tar -xzf "$TMP/mailbosun.tgz" -C "$APP"
+  if [ ! -f "$APP/.env" ]; then
+    cat > "$APP/.env" <<ENV
+APP_NAME="MailBosun"
+APP_ENV=production
+APP_KEY=$KEY
+APP_DEBUG=false
+APP_URL=https://$HOST
+APP_TIMEZONE=UTC
+LOG_CHANNEL=daily
+LOG_LEVEL=warning
+DB_CONNECTION=mysql
+DB_HOST=localhost
+DB_PORT=3306
+DB_DATABASE=$DB
+DB_USERNAME=$DBU
+DB_PASSWORD=$P_APP
+SESSION_DRIVER=database
+SESSION_LIFETIME=120
+SESSION_SECURE_COOKIE=true
+SESSION_ENCRYPT=true
+CACHE_STORE=database
+QUEUE_CONNECTION=sync
+MAIL_MAILER=sendmail
+MAIL_FROM_ADDRESS=security-noreply@$DOMAIN
+MAIL_FROM_NAME="$COMPANY MailBosun"
+GUARD_EDITION=lite
+GUARD_RUNNER=true
+GUARD_COMPANY="$COMPANY"
+GUARD_TIMEZONE=$TIMEZONE
+GUARD_DOMAIN=$DOMAIN
+GUARD_ACCOUNTS=$ACCT:$DOMAIN
+GUARD_HOME=$(dirname "$HOMEDIR")
+GUARD_SERVER_IPS=$SERVER_IP
+GUARD_ALERT_EMAILS=$ALERT_EMAIL
+GUARD_LOCATION_UPDATES=false
+VAPID_SUBJECT=mailto:security-noreply@$DOMAIN
+ENV
+  fi
+  unset P_APP KEY
+  mkdir -p "$APP"/storage/{app,logs,framework/{cache,sessions,views}} "$APP/bootstrap/cache"
+  # PHP runs as the account; the web server only needs to read the public folder.
+  chmod 711 "$APP"
+  find "$APP" -mindepth 1 -type d ! -path "$APP/public*" -exec chmod 700 {} +
+  find "$APP" -type f ! -path "$APP/public/*" -exec chmod 600 {} +
+  find "$APP/public" -type d -exec chmod 755 {} +; find "$APP/public" -type f -exec chmod 644 {} +
+  chmod 600 "$APP/.env"
+
+  say "Preparing the database"
+  cd "$APP"
+  [ -n "$(envget VAPID_PUBLIC_KEY "$APP/.env")" ] || "$PHP" artisan webpush:vapid --force -q
+  "$PHP" artisan package:discover -q
+  "$PHP" artisan migrate --force -q
+  "$PHP" artisan guard:setup
+  "$PHP" artisan config:cache -q && "$PHP" artisan route:cache -q && "$PHP" artisan view:cache -q
+  "$PHP" artisan filament:cache-components -q 2>/dev/null || true
+
+  if [ "$UPDATE" = 0 ]; then
+    say "Creating https://$HOST"
+    local SUB="${HOST%."$DOMAIN"}" RESULT DOCROOT
+    if [ "$SUB" = "$HOST" ]; then
+      warn "$HOST is not under $DOMAIN: create it in cPanel > Domains yourself, with the folder mailbosun/public."
+    else
+      RESULT=$(api SubDomain addsubdomain domain="$SUB" rootdomain="$DOMAIN" dir=mailbosun/public | okay)
+      if [ "$RESULT" != ok ]; then
+        DOCROOT=$(api DomainInfo single_domain_data domain="$HOST" | pick '$d["documentroot"] ?? ""')
+        if [ "$DOCROOT" = "$APP/public" ]; then
+          RESULT="already there"
+        else
+          # Some hosts only allow subdomain folders inside public_html: make one there that leads to ours.
+          RESULT=$(api SubDomain addsubdomain domain="$SUB" rootdomain="$DOMAIN" dir="public_html/$SUB-mailbosun" | okay)
+          if [ "$RESULT" = ok ] && [ -d "$HOMEDIR/public_html/$SUB-mailbosun" ]; then
+            rm -rf "$HOMEDIR/public_html/$SUB-mailbosun" && ln -s "$APP/public" "$HOMEDIR/public_html/$SUB-mailbosun"
+          fi
+        fi
+      fi
+      echo "  address: $RESULT"
+      echo "  PHP: $(api LangPHP php_set_vhost_versions version="$PHPV" vhost="$HOST" | okay)"
+      api SSL start_autossl_check >/dev/null || true
+    fi
+  fi
+
+  say "Starting the watcher"
+  local JOB="* * * * * $PHP $APP/artisan guard:run >> $LOG 2>&1" AGENT="*/5 * * * * $PHP $APP/artisan guard:agent >> $LOG 2>&1"
+  if command -v crontab >/dev/null 2>&1 && { crontab -l 2>/dev/null | grep -v "mailbosun/artisan guard:" || true; echo "$JOB"; echo "$AGENT"; } | crontab - 2>/dev/null; then
+    echo "  every minute, from this account's cron jobs"
+  else
+    warn "Could not add the cron job. In cPanel > Cron Jobs, add (every minute, or as often as your host allows):"
+    echo "    $PHP $APP/artisan guard:run >> $LOG 2>&1"
+  fi
+
+  mkdir -p "$HOMEDIR/.mailbosun" "$HOMEDIR/bin"
+  cat > "$LCONF" <<CONFIG
+# Written by the MailBosun installer; read by "mailbosun" and by updates.
+EDITION='lite'
+ACCT='$ACCT'
+DOMAIN='$DOMAIN'
+COMPANY='${COMPANY//\'/}'
+HOST='$HOST'
+APP='$APP'
+PHP='$PHP'
+PHPV='$PHPV'
+DB='$DB'
+CONFIG
+  chmod 600 "$LCONF"
+  install -m 700 "$APP/installer/mailbosun" "$HOMEDIR/bin/mailbosun"
+  install -m 700 "$APP/installer/install.sh" "$HOMEDIR/.mailbosun/install.sh"
+
+  local USERS
+  USERS=$("$PHP" artisan tinker --execute 'echo App\Models\User::query()->count();' 2>/dev/null | tail -1 || echo 0)
+  if { [ "$FRESH" = 1 ] || [ "$USERS" = 0 ]; } && [ -n "$ADMIN_EMAIL" ]; then
+    FRESH=1
+    "$PHP" artisan guard:user "$ADMIN_EMAIL" "$ADMIN_NAME" --role=admin || warn "Could not email the first login. Later: ~/bin/mailbosun user $ADMIN_EMAIL \"$ADMIN_NAME\""
+  fi
+
+  say "Checking"
+  "$PHP" artisan guard:doctor || warn "Some checks failed: see above."
+
+  echo
+  say "MailBosun Lite is $( [ "$UPDATE" = 1 ] && echo updated || echo installed ): https://$HOST"
+  if [ "$UPDATE" = 0 ]; then
+    echo "    It is WATCH-ONLY: it records, alerts and reports, and changes nothing until you switch protections on in Settings."
+    [ "$FRESH" = 1 ] && echo "    A set-password link was emailed to $ADMIN_EMAIL (valid 24 hours)."
+    echo "    The certificate for $HOST can take a few minutes."
+  fi
+  echo "    Later: ~/bin/mailbosun status | update | user <email> <name> | uninstall"
+}
+
+# ---------------------------------------------------------------------------
+# 1. Which MailBosun fits this server?
+# ---------------------------------------------------------------------------
+command -v openssl >/dev/null || die "openssl is needed."
+if [ "$(id -u)" != 0 ]; then
+  if [ -x /usr/local/cpanel/bin/uapi ] || command -v uapi >/dev/null 2>&1; then
+    install_lite
+    exit 0
+  fi
+  die "You are not root, and this is not a cPanel account.
+    Your own VPS or dedicated server with cPanel/WHM: log in as root (or type: sudo -i) and run this again.
+    Shared hosting with cPanel: run it as your cPanel account, in cPanel > Advanced > Terminal or over SSH."
+fi
+[ -x /usr/local/cpanel/cpanel ] || die "This server has no cPanel/WHM. MailBosun works with cPanel servers (Exim and Dovecot, run the cPanel way); Plesk, DirectAdmin and servers without a control panel are not supported yet."
+[ -f /var/log/exim_mainlog ] || warn "No /var/log/exim_mainlog yet: mail in and out will show once Exim writes it."
+command -v python3 >/dev/null || die "python3 is needed (cPanel servers have it)."
+find_php "Install it in WHM > EasyApache 4, then run this again."
 
 if [ -f "$CONF" ]; then
   UPDATE=1
@@ -107,26 +344,13 @@ U_WEB="${ACCT}_mbweb"
 SERVER_IPS=$(grep -E '^ADDR ' /etc/wwwacct.conf 2>/dev/null | awk '{print $2}' || true)
 
 # ---------------------------------------------------------------------------
-# 3. The release: a file given with --release, or the latest from GitHub.
+# 3. The release.
 # ---------------------------------------------------------------------------
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-if [ -n "$RELEASE" ] && [ -f "$RELEASE" ]; then
-  cp "$RELEASE" "$TMP/mailbosun.tgz"
-else
-  say "Downloading ${RELEASE:-$RELEASE_URL}"
-  curl -fsSL "${RELEASE:-$RELEASE_URL}" -o "$TMP/mailbosun.tgz" || die "Could not download the release."
-  if curl -fsSL "${RELEASE:-$RELEASE_URL}.sha256" -o "$TMP/mailbosun.tgz.sha256" 2>/dev/null; then
-    (cd "$TMP" && echo "$(cut -d' ' -f1 mailbosun.tgz.sha256)  mailbosun.tgz" | sha256sum -c --quiet) || die "The download is damaged (checksum differs)."
-  fi
-fi
-# Releases list their files as "./artisan" (packed with "tar -C dir ."); accept "artisan" too.
-tar -tzf "$TMP/mailbosun.tgz" > "$TMP/files" 2>/dev/null || die "That file is not a MailBosun release (not a .tgz)."
-grep -qxE '(\./)?artisan' "$TMP/files" || die "That file is not a MailBosun release."
+fetch_release
 
 uapi_as() { # cPanel API as the account; prints ok or the error
   uapi --user="$ACCT" --output=json "$@" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print("ok" if r["status"] else "FAILED: "+str(r["errors"]))'
 }
-envget() { grep -E "^$1=" "$2" 2>/dev/null | head -1 | cut -d= -f2-; }
 
 # ---------------------------------------------------------------------------
 # 4. Database and its two logins (the screen may not change the tables).

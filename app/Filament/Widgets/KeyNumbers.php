@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\Health;
 use App\Filament\Resources\AlertResource;
 use App\Filament\Resources\BlockedIpResource;
 use App\Filament\Resources\IncomingMessageResource;
@@ -10,10 +11,12 @@ use App\Filament\Resources\MailboxResource;
 use App\Filament\Resources\PhishingMessageResource;
 use App\Filament\Resources\SentMessageResource;
 use App\Guard\Countries;
+use App\Guard\Edition;
 use App\Guard\Settings;
 use App\Guard\Trends;
 use App\Models\Alert;
 use App\Models\BlockedIp;
+use App\Models\HealthCheck;
 use App\Models\IncomingMessage;
 use App\Models\LoginEvent;
 use App\Models\Mailbox;
@@ -68,7 +71,7 @@ class KeyNumbers extends Widget
         $oldPasswords = (clone $accounts)->where('login_suspended', false)
             ->where(fn ($q) => $q->whereNull('password_changed_on')->orWhere('password_changed_on', '<', today()->subDays(60)))->count();
 
-        return ['tiles' => [
+        $tiles = [
             [
                 'label' => 'Open alerts', 'icon' => 'heroicon-o-bell-alert', 'value' => $critical + $warnings,
                 'sub' => $critical || $warnings ? "{$critical} critical · {$warnings} ".str('warning')->plural($warnings) : 'Nothing waiting', 'tone' => $critical ? 'bad' : ($warnings ? 'warn' : 'good'),
@@ -76,29 +79,34 @@ class KeyNumbers extends Widget
                 'frame' => $critical ? 'alert-bad' : ($warnings ? 'alert-warn' : ''),
             ],
             [
+                'logs' => true,
                 'label' => 'Logins today', 'icon' => 'heroicon-o-finger-print', 'value' => (clone $logins)->distinct()->count('email'), 'suffix' => 'accounts',
                 'sub' => $abroad ? "{$abroad} from outside {$homeName}" : "All from {$homeName} or Outlook/Gmail", 'tone' => $abroad ? 'warn' : 'good',
                 'url' => LoginEventResource::getUrl('index', ['tableFilters' => ['success' => ['value' => '1'], 'today' => ['isActive' => '1']]]),
                 'trend' => $trends->hourly(LoginEvent::query()->where('success', true), 'last_seen_at'), 'color' => '#38bdf8', 'unit' => 'logins',
             ],
             [
+                'logs' => true,
                 'label' => 'Wrong passwords today', 'icon' => 'heroicon-o-key', 'value' => (int) (clone $failed)->sum('attempts'),
                 'sub' => (clone $failed)->distinct()->count('ip').' addresses trying', 'tone' => '',
                 'url' => LoginEventResource::getUrl('index', ['tableFilters' => ['success' => ['value' => '0'], 'today' => ['isActive' => '1']]]),
                 'trend' => $trends->hourly(LoginEvent::query()->where('success', false), 'last_seen_at', sum: 'attempts'), 'color' => '#fb923c', 'unit' => 'tries',
             ],
             [
+                'logs' => true,
                 'label' => 'Blocked addresses', 'icon' => 'heroicon-o-no-symbol', 'value' => BlockedIp::query()->active()->count(),
                 'sub' => $blockedToday.' blocked automatically today', 'tone' => '',
                 'url' => BlockedIpResource::getUrl('index'), 'trend' => $trends->daily(BlockedIp::query(), 'blocked_at'), 'color' => '#a78bfa', 'unit' => 'blocked',
             ],
             [
+                'logs' => true,
                 'label' => 'Mail received today', 'icon' => 'heroicon-o-inbox-arrow-down', 'value' => $received,
                 'sub' => "{$spam} to Spam · {$refused} refused · {$delayed} delayed", 'tone' => '',
                 'url' => IncomingMessageResource::getUrl('index', ['tableFilters' => ['today' => ['isActive' => '1']]]),
                 'trend' => $trends->daily(IncomingMessage::query(), 'received_at'), 'color' => '#34d399', 'unit' => 'emails',
             ],
             [
+                'logs' => true,
                 'label' => 'Emails sent today', 'icon' => 'heroicon-o-paper-airplane', 'value' => (clone $sent)->count(),
                 'sub' => (int) (clone $sent)->sum('external_recipients').' outside recipients', 'tone' => '',
                 'url' => SentMessageResource::getUrl('index', ['tableFilters' => ['today' => ['isActive' => '1']]]),
@@ -121,6 +129,21 @@ class KeyNumbers extends Widget
                         'url' => MailboxResource::getUrl('index', ['tableFilters' => ['locked' => ['value' => '1']]])],
                 ],
             ],
-        ]];
+        ];
+
+        if (! Edition::lite()) {
+            return ['tiles' => $tiles];
+        }
+
+        // Lite cannot read the server's logs: no login or mail tiles, the health checks instead.
+        $failing = HealthCheck::query()->where('status', 'fail')->count();
+        $tiles = array_values(array_filter($tiles, fn (array $tile) => empty($tile['logs'])));
+        $tiles[] = [
+            'label' => 'Health checks', 'icon' => 'heroicon-o-heart', 'value' => HealthCheck::query()->where('status', 'ok')->count(), 'suffix' => 'passing',
+            'sub' => $failing ? "{$failing} failing: blocklists, records or certificates" : 'Blocklists, records and certificates', 'tone' => $failing ? 'bad' : 'good',
+            'url' => Health::getUrl(),
+        ];
+
+        return ['tiles' => $tiles];
     }
 }

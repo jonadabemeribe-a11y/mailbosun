@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\NotInLite;
 use App\Guard\Countries;
 use App\Guard\Settings;
 use App\Models\IncomingMessage;
@@ -16,6 +17,8 @@ use Filament\Pages\Page;
  */
 class CountryInsight extends Page
 {
+    use NotInLite;
+
     protected static ?string $navigationIcon = 'heroicon-o-globe-europe-africa';
 
     protected static ?string $navigationGroup = 'Threats';

@@ -50,6 +50,10 @@ return [
 
     'firewall' => env('GUARD_FIREWALL') ?: 'auto',
 
+    // full: the whole server, installed as root. lite: one cPanel account on shared hosting (no root), which
+    // cannot read the server's logs or use its firewall, so logins, address blocking and the live map are left out.
+    'edition' => env('GUARD_EDITION') === 'lite' ? 'lite' : 'full',
+
     // True only on the root-run copy that reads logs and acts on the server. The web copy never does.
     'runner' => (bool) env('GUARD_RUNNER', false),
 

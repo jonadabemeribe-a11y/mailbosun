@@ -19,8 +19,9 @@ class Protections
         if (! $this->settings->get('manage_protections')) {
             return;
         }
-        $wanted = (bool) $this->settings->get('greylisting_enabled');
-        $current = $this->server->greylistEnabled();
+        // Greylisting is server-wide: Lite (one account) leaves it to the host.
+        $wanted = ! Edition::lite() && (bool) $this->settings->get('greylisting_enabled');
+        $current = Edition::lite() ? false : $this->server->greylistEnabled();
         if ($wanted !== $current) {
             $this->server->setGreylisting($wanted);
             $this->log('Greylisting', $current ? 'on' : 'off', $wanted ? 'on' : 'off');

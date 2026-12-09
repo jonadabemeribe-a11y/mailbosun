@@ -62,6 +62,10 @@ class SecurityScore
             'phishing_auto_block' => [4, 'Very likely phishing is only reported, not moved to Spam', 'Switch on "Act on very likely phishing by itself" in Settings.'],
             'rotation_enabled' => [6, 'Staff are never asked to change their email password', 'Switch on the 2-month password rule in Settings (sort out shared accounts first).'],
         ];
+        // Lite cannot switch these on (they need the server's logs, firewall or root), so they cost it nothing.
+        if (Edition::lite()) {
+            unset($switches['auto_lock'], $switches['auto_block_ips'], $switches['greylisting_enabled']);
+        }
         foreach ($switches as $key => [$points, $problem, $fix]) {
             if (! $this->settings->get($key)) {
                 $add('Protection', $problem, $fix, $points, $settingsUrl);

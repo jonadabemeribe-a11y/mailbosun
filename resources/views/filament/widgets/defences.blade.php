@@ -4,6 +4,9 @@
             <h3>Defences</h3>
             <a href="{{ $settingsUrl }}" class="mg-link" style="font-size:13px">Settings →</a>
         </header>
+        {{-- Lite has the whole row to itself: switches and health side by side on a wide screen. --}}
+        <div style="display:grid; gap:0 2.5rem; grid-template-columns: {{ $wide ? 'repeat(auto-fit, minmax(280px, 1fr))' : '1fr' }}; align-items:start;">
+        <section>
         <ul class="mg-rows">
             @foreach ($switches as $switch)
                 <li>
@@ -13,8 +16,10 @@
                 </li>
             @endforeach
         </ul>
+        </section>
 
-        <div class="mg-sub-h" style="display:flex; justify-content:space-between; margin-top:18px;">
+        <section>
+        <div class="mg-sub-h" style="display:flex; justify-content:space-between; margin-top: {{ $wide ? '0' : '18px' }};">
             <span>Server health</span>
             <a href="{{ $healthUrl }}" class="mg-link">{{ $checks->isEmpty() ? 'Not checked yet' : $passing.' of '.$checks->count().' pass' }} →</a>
         </div>
@@ -32,5 +37,7 @@
                 @endforeach
             </ul>
         @endif
+        </section>
+        </div>
     </div>
 </x-filament-widgets::widget>

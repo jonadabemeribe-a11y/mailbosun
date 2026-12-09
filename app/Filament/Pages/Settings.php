@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Guard\Company;
 use App\Guard\Countries;
+use App\Guard\Edition;
 use App\Guard\Settings as GuardSettings;
 use App\Guard\Sms;
 use App\Models\GuardState;
@@ -53,9 +54,12 @@ class Settings extends Page implements HasForms
     public function form(Form $form): Form
     {
         // One tab per subject, so nothing is more than a click away; a field that fails to save opens its own tab.
+        // Lite (one cPanel account, no root) hides what needs the server's logs or firewall.
+        $lite = Edition::lite();
+
         return $form->statePath('data')->schema([
             Forms\Components\Tabs::make('settings')->persistTabInQueryString()->contained(false)->tabs([
-                Forms\Components\Tabs\Tab::make('Alerts and logins')->icon('heroicon-o-bell-alert')->schema([
+                Forms\Components\Tabs\Tab::make($lite ? 'Alerts' : 'Alerts and logins')->icon('heroicon-o-bell-alert')->schema([
                     Forms\Components\Section::make('Alerts')->description('Critical alerts are emailed straight away; everything else is in the morning report.')->columns(2)->schema([
                         Forms\Components\TagsInput::make('alert_emails')->label('Send alerts and the daily report to')->placeholder('Add an email and press Enter')
                             ->nestedRecursiveRules(['email'])->required()->columnSpanFull(),
@@ -63,24 +67,24 @@ class Settings extends Page implements HasForms
                             ->options(collect(range(0, 23))->mapWithKeys(fn ($h) => [$h => now()->setTime($h, 0)->format('g:i a')])->all())->required(),
                     ]),
 
-                    Forms\Components\Section::make('Intruders')->columns(2)->schema([
-                        Forms\Components\Toggle::make('auto_lock')->label('Lock accounts automatically on critical alerts')
+                    Forms\Components\Section::make($lite ? 'Unused accounts' : 'Intruders')->columns(2)->schema([
+                        Forms\Components\Toggle::make('auto_lock')->hidden($lite)->label('Lock accounts automatically on critical alerts')
                             ->helperText('Mass sending, a password guessed, or a login from a blocked country. The account is logged out everywhere; mail still arrives.')->columnSpanFull(),
-                        Forms\Components\Toggle::make('login_check_enabled')->label('Ask staff "Was this you?" after an unusual sign-in')->columnSpanFull()
+                        Forms\Components\Toggle::make('login_check_enabled')->hidden($lite)->label('Ask staff "Was this you?" after an unusual sign-in')->columnSpanFull()
                             ->helperText('A first sign-in from abroad, two countries at once, or too far to travel: the person gets an email with "Yes, it was me" and "No". "No" raises a critical alert and, with the switches above and under Blocking on, locks the account and blocks the address.'),
-                        Forms\Components\TextInput::make('send_limit_per_hour')->label('Lock when an account sends more than (emails per hour)')->numeric()->minValue(10)->required(),
-                        Forms\Components\TextInput::make('external_recipients_per_hour')->label('…or emails more than (outside people per hour)')->numeric()->minValue(10)->required(),
-                        Forms\Components\TextInput::make('failed_logins_per_ip')->label('Warn when one address gets this many wrong passwords in 15 minutes')->numeric()->minValue(3)->required(),
-                        Forms\Components\TextInput::make('failed_logins_per_account')->label('Warn when one account gets this many wrong passwords in an hour')->numeric()->minValue(3)->required(),
+                        Forms\Components\TextInput::make('send_limit_per_hour')->hidden($lite)->label('Lock when an account sends more than (emails per hour)')->numeric()->minValue(10)->required(),
+                        Forms\Components\TextInput::make('external_recipients_per_hour')->hidden($lite)->label('…or emails more than (outside people per hour)')->numeric()->minValue(10)->required(),
+                        Forms\Components\TextInput::make('failed_logins_per_ip')->hidden($lite)->label('Warn when one address gets this many wrong passwords in 15 minutes')->numeric()->minValue(3)->required(),
+                        Forms\Components\TextInput::make('failed_logins_per_account')->hidden($lite)->label('Warn when one account gets this many wrong passwords in an hour')->numeric()->minValue(3)->required(),
                         Forms\Components\TextInput::make('unused_after_days')->label('Call an account unused after (days of unopened mail)')->numeric()->minValue(14)->required()
                             ->helperText('Listed under Accounts, filter "Looks unused", and in a weekly note. Nobody notices when an unused account is taken over.'),
-                        Forms\Components\TagsInput::make('home_countries')->label('Home countries (2-letter codes)')->helperText('Logins from anywhere else are flagged. '.(($home = Company::homeCountry()) ? $home.' is '.Countries::name($home).'.' : 'Use 2-letter codes, e.g. GB, US, NG.'))
+                        Forms\Components\TagsInput::make('home_countries')->hidden($lite)->label('Home countries (2-letter codes)')->helperText('Logins from anywhere else are flagged. '.(($home = Company::homeCountry()) ? $home.' is '.Countries::name($home).'.' : 'Use 2-letter codes, e.g. GB, US, NG.'))
                             ->nestedRecursiveRules(['size:2', 'alpha'])->required(),
-                        Forms\Components\TagsInput::make('trusted_networks')->label('Mail services that fetch mail for staff')
+                        Forms\Components\TagsInput::make('trusted_networks')->hidden($lite)->label('Mail services that fetch mail for staff')
                             ->helperText('Logins from these (checked by reverse DNS) are not treated as strangers, e.g. outlook.com when someone reads their mail in Outlook.com.'),
                     ]),
 
-                    Forms\Components\Section::make('Country blocking')->description('Off for now. When on, a login from a country not on the list locks the account at once.')->columns(2)->schema([
+                    Forms\Components\Section::make('Country blocking')->hidden($lite)->description('Off for now. When on, a login from a country not on the list locks the account at once.')->columns(2)->schema([
                         Forms\Components\Toggle::make('country_blocking_enabled')->label('Block logins from countries not on the list')->columnSpanFull(),
                         Forms\Components\TagsInput::make('allowed_countries')->label('Allowed countries (2-letter codes)')->nestedRecursiveRules(['size:2', 'alpha']),
                         Forms\Components\Placeholder::make('exceptions')->label('People allowed anywhere')
@@ -93,7 +97,7 @@ class Settings extends Page implements HasForms
                     Forms\Components\Section::make('Spam protection')->description('The watcher applies these switches to the mail server within a minute.')->columns(2)->schema([
                         Forms\Components\Toggle::make('manage_protections')->label("Let MailBosun change the server's spam settings")->columnSpanFull()->live()
                             ->helperText('Off: greylisting and the spam score stay as they are on the server, and the two settings below are not applied.'),
-                        Forms\Components\Toggle::make('greylisting_enabled')->label('Greylisting')->disabled(fn (Forms\Get $get) => ! $get('manage_protections'))
+                        Forms\Components\Toggle::make('greylisting_enabled')->hidden($lite)->label('Greylisting')->disabled(fn (Forms\Get $get) => ! $get('manage_protections'))
                             ->helperText('The first email from a server never seen before is delayed 5–30 minutes; most spam robots never retry. Google, Microsoft and other big providers are never delayed.'),
                         Forms\Components\TextInput::make('spam_score_line')->label('Send to Spam at a score of')->disabled(fn (Forms\Get $get) => ! $get('manage_protections'))->numeric()->minValue(2)->maxValue(10)->step(0.5)->required()
                             ->helperText('Lower catches more junk but sends some genuine mail to Spam (it is kept there, not lost). 4 is strict, 5 is the usual.'),
@@ -101,7 +105,7 @@ class Settings extends Page implements HasForms
                             ->helperText('Score 80 or more: moved to Spam and the sender\'s domain blocked (just the address for Gmail and similar). Shown on the screen so you can undo.'),
                         Forms\Components\Toggle::make('spam_digest_enabled')->label('Send staff a daily list of their Spam')->columnSpanFull()
                             ->helperText('Each morning at the daily report time, everyone with new mail in their Spam folder gets the list with a "Not spam" button that puts an email back in their Inbox. Nobody with an empty Spam folder is emailed.'),
-                        Forms\Components\Placeholder::make('always_on')->label('Always on at the server')->columnSpanFull()->content(new HtmlString(
+                        Forms\Components\Placeholder::make('always_on')->hidden($lite)->label('Always on at the server')->columnSpanFull()->content(new HtmlString(
                             '✅ Antivirus (ClamAV): emails carrying a virus are refused &nbsp;·&nbsp; ✅ Fakes of '.e(Company::domain()).' from outside are refused &nbsp;·&nbsp; ✅ SpamCop blocklist &nbsp;·&nbsp; ✅ Program attachments (.exe, .js, .scr…) refused &nbsp;·&nbsp; ✅ Web-page and disk-image attachments (.html, .svg, .iso) sent to Spam'
                             .'<br>⏸ Spamhaus blocklist: needs a free Spamhaus DQS key (register at spamhaus.com), then it can be switched on'
                         )),
@@ -123,7 +127,7 @@ class Settings extends Page implements HasForms
 
                 ]),
 
-                Forms\Components\Tabs\Tab::make('Blocking')->icon('heroicon-o-no-symbol')->schema([
+                Forms\Components\Tabs\Tab::make('Blocking')->hidden($lite)->icon('heroicon-o-no-symbol')->schema([
                     Forms\Components\Section::make('Automatic blocking')->description('Attackers are blocked at the firewall: 24 hours the first time, 7 days the second, for good the third. Addresses staff logged in from in the last 30 days, Outlook.com/Gmail and the company\'s own servers are never blocked.')->columns(3)->schema([
                         Forms\Components\Toggle::make('auto_block_ips')->label('Block attacking addresses automatically')->columnSpanFull(),
                         Forms\Components\TextInput::make('block_after_failed_logins')->label('Wrong passwords in 15 minutes')->numeric()->minValue(3)->required(),
@@ -229,10 +233,17 @@ class Settings extends Page implements HasForms
     {
         abort_unless(static::canAccess(), 403);
         $data = $this->form->getState();
+        // Fields hidden in Lite are not in $data and must keep their saved values.
         foreach (['home_countries', 'allowed_countries'] as $key) {
+            if (! array_key_exists($key, $data)) {
+                continue;
+            }
             $data[$key] = array_values(array_unique(array_map('strtoupper', (array) ($data[$key] ?? []))));
         }
         foreach (['trusted_networks', 'trusted_sender_domains', 'related_domains', 'alert_emails'] as $key) {
+            if (! array_key_exists($key, $data)) {
+                continue;
+            }
             $data[$key] = array_values(array_unique(array_map(fn ($v) => strtolower(trim($v)), (array) ($data[$key] ?? []))));
         }
         $data['executive_names'] = array_values(array_unique(array_filter(array_map(fn ($v) => trim((string) $v), (array) ($data['executive_names'] ?? [])))));

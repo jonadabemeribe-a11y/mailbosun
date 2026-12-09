@@ -10,6 +10,8 @@ use RuntimeException;
  * The commands MailBosun runs on the mail server as root. Kept in one place
  * so tests can swap it for a fake and nothing else ever builds shell commands.
  * Every argument goes through Process as an array, never a shell string.
+ * In MailBosun Lite it runs as the cPanel account itself: cPanel's account API
+ * still works, but WHM, Dovecot's tools and the firewall are out of reach.
  */
 class Server
 {
@@ -54,6 +56,9 @@ class Server
     /** Ends every open phone, Outlook and webmail session of the account. */
     public function kick(string $email): void
     {
+        if (Edition::lite()) {
+            return; // doveadm needs root; the lock itself still stops new logins.
+        }
         $this->run(['doveadm', 'kick', $email], allowFailure: true);
     }
 
@@ -67,6 +72,7 @@ class Server
         if (! filter_var($ip, FILTER_VALIDATE_IP)) {
             throw new RuntimeException('Not an IP address.');
         }
+        $this->needsRoot('Blocking an address');
         if ($this->firewall() === 'csf') {
             $this->run(['csf', '-d', $ip, 'MailBosun']);
 
@@ -82,6 +88,7 @@ class Server
         if (! filter_var($ip, FILTER_VALIDATE_IP)) {
             throw new RuntimeException('Not an IP address.');
         }
+        $this->needsRoot('Unblocking an address');
         if ($this->firewall() === 'csf') {
             $this->run(['csf', '-dr', $ip], allowFailure: true);
 
@@ -132,6 +139,9 @@ class Server
      */
     public function listDomains(): array
     {
+        if (Edition::lite()) {
+            return $this->accountDomains();
+        }
         $domains = [];
         foreach ((array) ($this->whmapi('get_domain_info')['domains'] ?? []) as $row) {
             $kind = is_array($row) ? (string) ($row['domain_type'] ?? '') : '';
@@ -139,6 +149,25 @@ class Server
                 continue;
             }
             $domains[] = ['domain' => strtolower((string) $row['domain']), 'user' => (string) $row['user'], 'kind' => $kind];
+        }
+
+        return $domains;
+    }
+
+    /**
+     * Lite: only this account's own domains, from cPanel's account API.
+     *
+     * @return list<array{domain: string, user: string, kind: string}>
+     */
+    private function accountDomains(): array
+    {
+        $user = explode(':', (string) (config('guard.accounts')[0] ?? ''), 2)[0] ?: get_current_user();
+        $data = (array) $this->uapi($user, 'DomainInfo', 'list_domains');
+        $domains = [];
+        foreach (['main' => [$data['main_domain'] ?? null], 'addon' => (array) ($data['addon_domains'] ?? []), 'parked' => (array) ($data['parked_domains'] ?? [])] as $kind => $names) {
+            foreach (array_filter($names, 'is_string') as $name) {
+                $domains[] = ['domain' => strtolower($name), 'user' => $user, 'kind' => $kind];
+            }
         }
 
         return $domains;
@@ -155,12 +184,17 @@ class Server
     /** Whether cPanel's greylisting is on: the first email from an unknown server is delayed a few minutes. */
     public function greylistEnabled(): bool
     {
+        if (Edition::lite()) {
+            return false; // a server-wide setting, out of an account's reach
+        }
+
         return (bool) ($this->whmapi('cpgreylist_status')['is_enabled'] ?? false);
     }
 
     /** Turns greylisting on (trusting the big providers such as Google and Microsoft so they are never delayed) or off. */
     public function setGreylisting(bool $on): void
     {
+        $this->needsRoot('Greylisting');
         $this->whmapi($on ? 'enable_cpgreylist' : 'disable_cpgreylist');
         if ($on) {
             $config = $this->whmapi('cpgreylist_load_common_mail_providers_config');
@@ -178,6 +212,7 @@ class Server
         if (! filter_var($ip, FILTER_VALIDATE_IP)) {
             throw new RuntimeException('Not an IP address.');
         }
+        $this->needsRoot('Greylisting');
         $this->whmapi('create_cpgreylist_trusted_host', ['ip' => $ip, 'comment' => mb_substr(preg_replace('/[^\w .@:-]/', '', $comment), 0, 80)]);
     }
 
@@ -201,6 +236,11 @@ class Server
     public function learn(string $cpanelUser, string $file, bool $spam): void
     {
         $saLearn = collect(glob('/usr/local/cpanel/3rdparty/perl/*/bin/sa-learn') ?: [])->first() ?? 'sa-learn';
+        if (Edition::lite()) {
+            $this->run([$saLearn, $spam ? '--spam' : '--ham', '--', $file], allowFailure: true); // already the account
+
+            return;
+        }
         $this->run(['su', '-s', '/bin/sh', $cpanelUser, '-c', escapeshellarg($saLearn).' '.($spam ? '--spam' : '--ham').' -- '.escapeshellarg($file)], allowFailure: true);
     }
 
@@ -218,7 +258,8 @@ class Server
     /** @param  array<string, string>  $args */
     private function uapi(string $cpanelUser, string $module, string $function, array $args = []): mixed
     {
-        $command = ['uapi', '--user='.$cpanelUser, '--output=json', $module, $function];
+        // Root names the account; Lite already runs as it (and may not name one).
+        $command = Edition::lite() ? ['uapi', '--output=json', $module, $function] : ['uapi', '--user='.$cpanelUser, '--output=json', $module, $function];
         foreach ($args as $key => $value) {
             $command[] = $key.'='.$value;
         }
@@ -243,6 +284,14 @@ class Server
         }
 
         return (array) ($result['data'] ?? []);
+    }
+
+    /** Stops something Lite cannot do, saying why, before any command is tried. */
+    private function needsRoot(string $what): void
+    {
+        if (Edition::lite()) {
+            throw new RuntimeException("{$what} needs the full MailBosun (installed as root on a VPS or dedicated server); MailBosun Lite runs inside one cPanel account.");
+        }
     }
 
     /** @param  list<string>  $command */
