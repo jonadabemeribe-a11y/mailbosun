@@ -1,0 +1,261 @@
+<?php
+
+namespace App\Guard;
+
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Process;
+use RuntimeException;
+
+/**
+ * The commands MailBosun runs on the mail server as root. Kept in one place
+ * so tests can swap it for a fake and nothing else ever builds shell commands.
+ * Every argument goes through Process as an array, never a shell string.
+ */
+class Server
+{
+    public function suspendLogin(string $cpanelUser, string $email): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'suspend_login', ['email' => $email]);
+    }
+
+    public function unsuspendLogin(string $cpanelUser, string $email): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'unsuspend_login', ['email' => $email]);
+    }
+
+    public function suspendOutgoing(string $cpanelUser, string $email): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'suspend_outgoing', ['email' => $email]);
+    }
+
+    public function unsuspendOutgoing(string $cpanelUser, string $email): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'unsuspend_outgoing', ['email' => $email]);
+    }
+
+    /** The account refuses new mail: senders get a "not delivered" bounce. Its old mail is kept. */
+    public function suspendIncoming(string $cpanelUser, string $email): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'suspend_incoming', ['email' => $email]);
+    }
+
+    public function unsuspendIncoming(string $cpanelUser, string $email): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'unsuspend_incoming', ['email' => $email]);
+    }
+
+    /** Sets a new password for one email account (cPanel checks it is strong enough and says why if not). */
+    public function setPassword(string $cpanelUser, string $email, string $password): void
+    {
+        [$local, $domain] = explode('@', $email, 2) + [1 => ''];
+        $this->uapi($cpanelUser, 'Email', 'passwd_pop', ['email' => $local, 'domain' => $domain, 'password' => $password]);
+    }
+
+    /** Ends every open phone, Outlook and webmail session of the account. */
+    public function kick(string $email): void
+    {
+        $this->run(['doveadm', 'kick', $email], allowFailure: true);
+    }
+
+    public function deleteForwarder(string $cpanelUser, string $address, string $target): void
+    {
+        $this->uapi($cpanelUser, 'Email', 'delete_forwarder', ['address' => $address, 'forwarder' => $target]);
+    }
+
+    public function blockIp(string $ip): void
+    {
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            throw new RuntimeException('Not an IP address.');
+        }
+        if ($this->firewall() === 'csf') {
+            $this->run(['csf', '-d', $ip, 'MailBosun']);
+
+            return;
+        }
+        $rule = $this->richRule($ip);
+        $this->run(['firewall-cmd', '--permanent', '--add-rich-rule', $rule]);
+        $this->run(['firewall-cmd', '--add-rich-rule', $rule], allowFailure: true);
+    }
+
+    public function unblockIp(string $ip): void
+    {
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            throw new RuntimeException('Not an IP address.');
+        }
+        if ($this->firewall() === 'csf') {
+            $this->run(['csf', '-dr', $ip], allowFailure: true);
+
+            return;
+        }
+        $rule = $this->richRule($ip);
+        $this->run(['firewall-cmd', '--permanent', '--remove-rich-rule', $rule], allowFailure: true);
+        $this->run(['firewall-cmd', '--remove-rich-rule', $rule], allowFailure: true);
+    }
+
+    /** The firewall addresses are blocked with: CSF when it is installed (most cPanel servers), otherwise firewalld. */
+    public function firewall(): string
+    {
+        $chosen = strtolower((string) config('guard.firewall'));
+        if (in_array($chosen, ['csf', 'firewalld'], true)) {
+            return $chosen;
+        }
+
+        return is_executable('/usr/sbin/csf') ? 'csf' : 'firewalld';
+    }
+
+    private function richRule(string $ip): string
+    {
+        $family = str_contains($ip, ':') ? 'ipv6' : 'ipv4';
+
+        return "rule family={$family} source address={$ip} drop";
+    }
+
+    /** @return list<array{email: string, suspended_login: bool, suspended_incoming: bool, suspended_outgoing: ?bool}> */
+    public function listMailboxes(string $cpanelUser): array
+    {
+        $data = $this->uapi($cpanelUser, 'Email', 'list_pops_with_disk');
+
+        return array_map(fn (array $row) => [
+            'email' => strtolower($row['email'] ?? $row['login']),
+            'suspended_login' => (bool) ($row['suspended_login'] ?? false),
+            'suspended_incoming' => (bool) ($row['suspended_incoming'] ?? false),
+            // cPanel does not list this one; null means "unknown, keep what MailBosun last set".
+            'suspended_outgoing' => isset($row['suspended_outgoing']) ? (bool) $row['suspended_outgoing'] : null,
+        ], array_filter((array) $data, fn ($row) => is_array($row) && str_contains((string) ($row['email'] ?? ''), '@')));
+    }
+
+    /**
+     * Every email domain on the server with the cPanel account that owns it: main, addon and parked
+     * domains (subdomains are left out; they rarely have mail of their own).
+     *
+     * @return list<array{domain: string, user: string, kind: string}>
+     */
+    public function listDomains(): array
+    {
+        $domains = [];
+        foreach ((array) ($this->whmapi('get_domain_info')['domains'] ?? []) as $row) {
+            $kind = is_array($row) ? (string) ($row['domain_type'] ?? '') : '';
+            if (! in_array($kind, ['main', 'addon', 'parked'], true) || empty($row['domain']) || empty($row['user'])) {
+                continue;
+            }
+            $domains[] = ['domain' => strtolower((string) $row['domain']), 'user' => (string) $row['user'], 'kind' => $kind];
+        }
+
+        return $domains;
+    }
+
+    /** @return list<string> domains whose mail cPanel sends to another server (Google Workspace, Microsoft 365...) */
+    public function remoteDomains(): array
+    {
+        $file = (string) config('guard.paths.remotedomains');
+
+        return is_readable($file) ? array_values(array_filter(array_map(fn (string $line) => strtolower(trim($line)), file($file) ?: []))) : [];
+    }
+
+    /** Whether cPanel's greylisting is on: the first email from an unknown server is delayed a few minutes. */
+    public function greylistEnabled(): bool
+    {
+        return (bool) ($this->whmapi('cpgreylist_status')['is_enabled'] ?? false);
+    }
+
+    /** Turns greylisting on (trusting the big providers such as Google and Microsoft so they are never delayed) or off. */
+    public function setGreylisting(bool $on): void
+    {
+        $this->whmapi($on ? 'enable_cpgreylist' : 'disable_cpgreylist');
+        if ($on) {
+            $config = $this->whmapi('cpgreylist_load_common_mail_providers_config');
+            $args = ['autotrust_new_common_mail_providers' => '1'];
+            foreach (array_keys((array) ($config['common_mail_providers'] ?? [])) as $provider) {
+                $args[$provider] = '1';
+            }
+            $this->whmapi('cpgreylist_save_common_mail_providers_config', $args);
+        }
+    }
+
+    /** Adds a sending server to the greylisting trusted list: it is never delayed again. */
+    public function trustGreylistHost(string $ip, string $comment): void
+    {
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            throw new RuntimeException('Not an IP address.');
+        }
+        $this->whmapi('create_cpgreylist_trusted_host', ['ip' => $ip, 'comment' => mb_substr(preg_replace('/[^\w .@:-]/', '', $comment), 0, 80)]);
+    }
+
+    /** The spam score at which mail goes to the Spam folder, for one cPanel account. */
+    public function spamScoreLine(string $cpanelUser): ?float
+    {
+        $file = rtrim(config('guard.paths.home'), '/')."/{$cpanelUser}/.spamassassin/user_prefs";
+        if (is_readable($file) && preg_match('/^required_score\s+([\d.]+)/m', (string) file_get_contents($file), $m)) {
+            return (float) $m[1];
+        }
+
+        return null;
+    }
+
+    public function setSpamScoreLine(string $cpanelUser, float $score): void
+    {
+        $this->uapi($cpanelUser, 'SpamAssassin', 'update_user_preference', ['preference' => 'required_score', 'value' => (string) $score]);
+    }
+
+    /** Teaches the account's spam filter that an email is (or is not) spam. */
+    public function learn(string $cpanelUser, string $file, bool $spam): void
+    {
+        $saLearn = collect(glob('/usr/local/cpanel/3rdparty/perl/*/bin/sa-learn') ?: [])->first() ?? 'sa-learn';
+        $this->run(['su', '-s', '/bin/sh', $cpanelUser, '-c', escapeshellarg($saLearn).' '.($spam ? '--spam' : '--ham').' -- '.escapeshellarg($file)], allowFailure: true);
+    }
+
+    /** @param  array<string, string>  $attachments  file name => contents (a PDF report, for example) */
+    public function sendMail(string $to, string $subject, string $html, array $attachments = []): void
+    {
+        Mail::html($html, function ($message) use ($to, $subject, $attachments) {
+            $message->to($to)->subject($subject)->from(config('guard.from_address'), config('guard.company').' MailBosun');
+            foreach ($attachments as $name => $contents) {
+                $message->attachData($contents, $name, ['mime' => str_ends_with($name, '.pdf') ? 'application/pdf' : 'application/octet-stream']);
+            }
+        });
+    }
+
+    /** @param  array<string, string>  $args */
+    private function uapi(string $cpanelUser, string $module, string $function, array $args = []): mixed
+    {
+        $command = ['uapi', '--user='.$cpanelUser, '--output=json', $module, $function];
+        foreach ($args as $key => $value) {
+            $command[] = $key.'='.$value;
+        }
+        $result = json_decode($this->run($command), true);
+        if (! ($result['result']['status'] ?? false)) {
+            throw new RuntimeException("uapi {$module}::{$function} failed: ".json_encode($result['result']['errors'] ?? $result));
+        }
+
+        return $result['result']['data'] ?? null;
+    }
+
+    /** @param  array<string, string>  $args */
+    private function whmapi(string $function, array $args = []): array
+    {
+        $command = ['whmapi1', '--output=json', $function];
+        foreach ($args as $key => $value) {
+            $command[] = $key.'='.$value;
+        }
+        $result = json_decode($this->run($command), true);
+        if (! ($result['metadata']['result'] ?? false)) {
+            throw new RuntimeException("whmapi1 {$function} failed: ".($result['metadata']['reason'] ?? 'no answer'));
+        }
+
+        return (array) ($result['data'] ?? []);
+    }
+
+    /** @param  list<string>  $command */
+    private function run(array $command, bool $allowFailure = false): string
+    {
+        // Cron's PATH is short (no /usr/sbin, where cPanel's whmapi1 lives), so give every command the full one.
+        $process = Process::timeout(60)
+            ->env(['PATH' => '/usr/local/cpanel/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'])
+            ->run($command);
+        if (! $allowFailure && ! $process->successful()) {
+            throw new RuntimeException($command[0].' failed: '.trim($process->errorOutput() ?: $process->output()));
+        }
+
+        return $process->output();
+    }
+}

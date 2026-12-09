@@ -1,0 +1,63 @@
+#!/bin/bash
+# MailBosun on this server. Run as root.
+#
+#   mailbosun status                 is everything running? (watcher, live watcher, checks)
+#   mailbosun update [release.tgz]   install the latest release (or the given file); settings and data are kept
+#   mailbosun user <email> <name> [--role=admin|responder|viewer]
+#                                    add a login for the screen, or reset one (emails a set-password link)
+#   mailbosun logs                   the watcher's last lines
+#   mailbosun uninstall [--purge]    lift MailBosun's blocks and remove it; --purge also deletes its database
+set -euo pipefail
+CONF=/etc/mailbosun/install.conf
+RUN=/usr/local/mailbosun
+
+[ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
+[ -f "$CONF" ] || { echo "MailBosun is not installed here ($CONF is missing)." >&2; exit 1; }
+# shellcheck disable=SC1090
+. "$CONF"
+artisan() { (cd "$RUN" && "$PHP" artisan "$@"); }
+
+case "${1:-help}" in
+  status)
+    echo "Live watcher: $(systemctl is-active mailbosun-tail 2>/dev/null || true)"
+    echo "Watcher cron: $(crontab -l 2>/dev/null | grep -c 'mailbosun/artisan guard:run' || true) line(s)"
+    echo "Screen:       https://$HOST"
+    artisan guard:doctor
+    ;;
+  update)
+    shift
+    bash /etc/mailbosun/install.sh --update ${1:+--release "$1"}
+    ;;
+  user)
+    shift
+    [ $# -ge 2 ] || { echo "Usage: mailbosun user <email> <name> [--role=admin|responder|viewer]" >&2; exit 1; }
+    artisan guard:user "$@"
+    ;;
+  logs)
+    tail -n 50 /var/log/mailbosun.log
+    ;;
+  uninstall)
+    PURGE=0; [ "${2:-}" = "--purge" ] && PURGE=1
+    read -r -p "Remove MailBosun from this server$( [ $PURGE = 1 ] && echo ', including its database' )? Type yes: " answer </dev/tty
+    [ "$answer" = yes ] || { echo "Nothing changed."; exit 1; }
+    artisan guard:remove --force || echo "Could not undo every change: see above."
+    systemctl disable --now mailbosun-tail >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/mailbosun-tail.service /etc/logrotate.d/mailbosun; systemctl daemon-reload
+    crontab -l 2>/dev/null | grep -v 'mailbosun/artisan' | crontab - || true
+    if [ $PURGE = 1 ]; then
+      uapi --user="$ACCT" Mysql delete_database name="$DB" >/dev/null
+      uapi --user="$ACCT" Mysql delete_user name="${ACCT}_mbrun" >/dev/null
+      uapi --user="$ACCT" Mysql delete_user name="${ACCT}_mbweb" >/dev/null
+      echo "Database $DB deleted."
+    else
+      echo "Database $DB kept (run again with --purge to delete it)."
+    fi
+    rm -rf "$RUN" "$WEB"
+    echo "Removed. The address $HOST still exists in cPanel: remove it there if you no longer want it."
+    rm -f /usr/local/bin/mailbosun
+    rm -rf /etc/mailbosun
+    ;;
+  *)
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+esac
