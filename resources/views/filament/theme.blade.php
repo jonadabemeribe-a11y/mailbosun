@@ -38,7 +38,19 @@
     .fi-sidebar-item-active .fi-sidebar-item-icon { color: var(--mg-accent) !important; }
     .fi-sidebar-item-icon { color: var(--mg-muted) !important; }
 
-    .fi-header-heading { font-weight: 700 !important; letter-spacing: -.02em; color: #ffffff !important; }
+    .fi-header-heading { font-weight: 700 !important; letter-spacing: -.02em; color: #ffffff !important; overflow-wrap: anywhere; }
+    /* Page header: when the title and buttons do not fit side by side, the buttons move under the title
+       and wrap, instead of running off the edge (long mailbox addresses, small screens). */
+    .fi-header > div:first-child { min-width: 0; }
+    .fi-header > div:last-child { max-width: 100%; flex-wrap: wrap; }
+    @media (min-width: 640px) {
+        .fi-header { flex-wrap: wrap; }
+        .fi-header > div:first-child { flex: 1 1 auto; max-width: 100%; }
+        .fi-header > div:last-child { flex: 0 1 auto; }
+    }
+    .fi-header .fi-ac { flex-wrap: wrap; }
+    /* Tabs wrap onto a second line rather than hiding the last ones off the edge */
+    .fi-tabs { flex-wrap: wrap; row-gap: 4px; overflow-x: visible !important; }
     .fi-breadcrumbs { opacity: .75; }
 
     /* Panels: cards, tables, sections, modals */
@@ -339,7 +351,9 @@ html.mg-mac .fi-topbar .fi-global-search-field .fi-input-wrp::after { content:'â
 .mg-user-role > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 /* Settings: tabs as a pill row, Save always in reach */
-.mg-settings .fi-tabs { position:sticky; top:4rem; z-index:15; background:rgba(6,10,20,.92); backdrop-filter:blur(8px); border-radius:14px; border:1px solid var(--mg-line); padding:6px; overflow-x:auto; scrollbar-width:none; }
+.mg-settings .fi-tabs { position:sticky; top:4rem; z-index:15; background:rgba(6,10,20,.92); backdrop-filter:blur(8px); border-radius:14px; border:1px solid var(--mg-line); padding:6px; }
+/* On a phone the wrapped tab rows would cover too much of the screen if they stayed pinned */
+@media (max-width: 639px) { .mg-settings .fi-tabs { position:static; } }
 .mg-settings .fi-fo-tabs > .fi-tabs { margin-bottom:1rem; }
 .mg-save-bar { position:sticky; bottom:12px; z-index:15; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px 10px 16px; border-radius:14px; border:1px solid var(--mg-line); background:rgba(11,19,36,.94); backdrop-filter:blur(8px); box-shadow:0 10px 30px rgba(0,0,0,.45); font-size:13px; color:var(--mg-muted); }
 .mg-save-bar .dirty { color:#fde68a; }
