@@ -40,18 +40,22 @@
         $rows = '';
         foreach ($items as $name => $value) {
             $width = max(2, (int) round($value / $max * 100));
-            $rows .= '<tr><td style="padding:4px 10px 4px 0; font-size:13px; color:#344054; width:44%; word-break:break-all;">'.e($name).'</td>'
-                .'<td style="padding:4px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-                .'<td width="'.$width.'%" style="background:'.$color.'; height:8px; border-radius:4px; font-size:0; line-height:0;">&nbsp;</td>'
+            $rows .= '<tr><td style="padding:7px 10px 3px 0; font-size:13px; color:#344054; overflow-wrap:anywhere;">'.str_replace('@', '@<wbr>', e($name)).'</td>'
+                .'<td style="padding:7px 0 3px 10px; font-size:13px; font-weight:700; color:#101828; text-align:right; white-space:nowrap; width:1%;">'.number_format($value).$unit.'</td></tr>'
+                .'<tr><td colspan="2" style="padding:0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f7; border-radius:4px;"><tr>'
+                .'<td width="'.$width.'%" style="background:'.$color.'; height:6px; border-radius:4px; font-size:0; line-height:0;">&nbsp;</td>'
                 .($width < 100 ? '<td style="font-size:0; line-height:0;">&nbsp;</td>' : '')
-                .'</tr></table></td>'
-                .'<td style="padding:4px 0 4px 10px; font-size:13px; font-weight:700; color:#101828; text-align:right; white-space:nowrap; width:1%;">'.number_format($value).$unit.'</td></tr>';
+                .'</tr></table></td></tr>';
         }
 
         return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'.$rows.'</table>';
     };
 
     $pending = $data['pending'] ?? [];
+    $shownPending = array_slice($pending, 0, 5);
+    $morePending = max(0, count($pending) - count($shownPending));
+    $gradeColor = ['A' => '#067647', 'B' => '#4d7c0f', 'C' => '#b54708', 'D' => '#c4320a'][$score['grade'] ?? ''] ?? '#b42318';
+    $raise = array_slice((array) ($score['items'] ?? []), 0, 3);
     $open = (int) data_get($data, 'alerts.open_now', 0);
     $critical = collect($data['pending'] ?? [])->where('severity', 'critical')->count();
     [$verdictBg, $verdictInk, $verdictDot, $verdictTitle] = match (true) {
@@ -84,21 +88,33 @@
     $h2 = 'margin:0; font-size:15px; font-weight:700; color:#101828;';
     $more = 'font-size:12.5px; font-weight:600; color:#0b6bcb; text-decoration:none; white-space:nowrap;';
     $sub = 'margin:14px 0 6px; font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#667085;';
-    $fact = fn (string $label, string $value, bool $bad = false) => '<tr><td style="padding:7px 0; border-top:1px solid #f2f4f7; font-size:13.5px; color:#475467;">'.$label.'</td><td style="padding:7px 0; border-top:1px solid #f2f4f7; font-size:13.5px; font-weight:700; text-align:right; color:'.($bad ? '#b42318' : '#101828').';">'.$value.'</td></tr>';
+    $fact = fn (string $label, string $value, bool $bad = false) => '<tr><td style="padding:0; border-top:1px solid #f2f4f7;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+        .'<td style="padding:7px 10px 7px 0; font-size:13.5px; color:#475467;">'.$label.'</td>'
+        .'<td style="padding:7px 0; font-size:13.5px; font-weight:700; text-align:right; color:'.($bad ? '#b42318' : '#101828').';'.(mb_strlen(strip_tags($value)) <= 34 ? ' white-space:nowrap;' : '').'">'.$value.'</td>'
+        .'</tr></table></td></tr>';
     $sectionHead = fn (string $title, ?string $href) => '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td><h2 style="'.$h2.'">'.$title.'</h2></td>'.($href ? '<td style="text-align:right;"><a href="'.e($href).'" style="'.$more.'">Open →</a></td>' : '').'</tr></table>';
 @endphp
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light">
-<style>@media (max-width: 520px) { .mg-tile { width: 50% !important; } }</style><title>{{ $data['label'] ?? '' }}</title></head>
+<style>@media (max-width: 520px) {
+    .mg-tile { width: 50% !important; }
+    .mg-tile-l { padding: 0 4px 8px 0 !important; }
+    .mg-tile-r { padding: 0 0 8px 4px !important; }
+    .mg-outer { padding: 12px 8px !important; }
+    .mg-pad { padding-left: 16px !important; padding-right: 16px !important; }
+    .mg-full { display: block !important; width: auto !important; }
+    .mg-stack { display: block !important; width: auto !important; text-align: left !important; padding: 12px 0 0 !important; }
+    .mg-score-line div { display: inline-block !important; margin-right: 8px; }
+}</style><title>{{ $data['label'] ?? '' }}</title></head>
 <body style="margin:0; padding:0; background:#f2f4f7;">
 <div style="display:none; max-height:0; overflow:hidden; opacity:0;">{{ $verdictTitle }}. {{ $sentence }}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f7; font-family:-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-<tr><td align="center" style="padding:24px 12px;">
+<tr><td class="mg-outer" align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;">
 
     {{-- Header --}}
-    <tr><td style="background:#0b1220; border-radius:14px 14px 0 0; padding:18px 22px;">
+    <tr><td class="mg-pad" style="background:#0b1220; border-radius:14px 14px 0 0; padding:18px 22px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
             <td style="font-size:13px; color:#94a3b8;"><b style="color:#ffffff; font-size:15px;">MailBosun</b>&nbsp; {{ $company }}</td>
             <td style="text-align:right; font-size:12px; color:#7dd3fc; text-transform:uppercase; letter-spacing:.08em;">{{ ['day' => 'Daily', 'week' => 'Weekly', 'month' => 'Monthly'][$period] }} summary</td>
@@ -107,47 +123,49 @@
     </td></tr>
 
     {{-- The verdict --}}
-    <tr><td style="background:{{ $verdictBg }}; padding:18px 22px; border-left:1px solid #eaecf0; border-right:1px solid #eaecf0;">
+    <tr><td class="mg-pad" style="background:{{ $verdictBg }}; padding:18px 22px; border-left:1px solid #eaecf0; border-right:1px solid #eaecf0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-            <td style="vertical-align:top;">
+            <td class="mg-full" style="vertical-align:top;">
                 <div style="font-size:18px; font-weight:800; color:{{ $verdictInk }};"><span style="display:inline-block; width:10px; height:10px; border-radius:10px; background:{{ $verdictDot }}; margin-right:8px;"></span>{{ $verdictTitle }}</div>
                 <div style="margin-top:6px; font-size:14px; line-height:1.55; color:#344054;">{{ $sentence }}</div>
             </td>
             @if (! empty($score))
-                <td style="vertical-align:top; text-align:right; padding-left:14px; white-space:nowrap;">
+                <td class="mg-stack mg-score-line" style="vertical-align:top; text-align:right; padding-left:14px; white-space:nowrap;">
                     <div style="font-size:11px; color:#667085; text-transform:uppercase; letter-spacing:.06em;">Security score</div>
                     <div style="font-size:26px; font-weight:800; color:#101828;">{{ $score['score'] }}<span style="font-size:13px; color:#667085;">/100</span></div>
-                    <div style="font-size:12px; font-weight:700; color:#344054;">Grade {{ $score['grade'] }}</div>
+                    <div style="font-size:12px; font-weight:800; color:{{ $gradeColor }};">Grade {{ $score['grade'] }}</div>
                 </td>
             @endif
         </tr></table>
     </td></tr>
 
-    <tr><td style="background:#ffffff; border:1px solid #eaecf0; border-top:0; border-radius:0 0 14px 14px; padding:6px 22px 20px;">
+    <tr><td class="mg-pad" style="background:#ffffff; border:1px solid #eaecf0; border-top:0; border-radius:0 0 14px 14px; padding:6px 22px 20px;">
 
         {{-- What needs someone --}}
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;"><tr>
             <td><h2 style="{{ $h2 }}">Needs you</h2></td>
             @if ($link(AlertResource::class)) <td style="text-align:right;"><a href="{{ AlertResource::getUrl('index') }}" style="{{ $more }}">All alerts →</a></td> @endif
         </tr></table>
-        @forelse ($pending as $item)
+        @forelse ($shownPending as $item)
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px; border:1px solid {{ $item['severity'] === 'critical' ? '#fecdca' : '#fedf89' }}; background:{{ $item['severity'] === 'critical' ? '#fffbfa' : '#fffcf5' }}; border-radius:10px;"><tr>
-                <td style="padding:10px 12px; vertical-align:top; width:1%;"><span style="display:inline-block; font-size:10.5px; font-weight:800; letter-spacing:.04em; padding:3px 8px; border-radius:99px; color:#ffffff; background:{{ $item['severity'] === 'critical' ? '#d92d20' : '#dc6803' }};">{{ strtoupper($item['severity']) }}</span></td>
-                <td style="padding:10px 4px; vertical-align:top;">
-                    <div style="font-size:14px; color:#101828; line-height:1.4;">{{ $item['title'] }}</div>
-                    <div style="margin-top:3px; font-size:12.5px; color:#667085;">{{ $item['when'] }}@if ($item['done']) · {{ $item['done'] }}@endif</div>
+                <td style="padding:10px 4px 10px 12px; vertical-align:top;">
+                    <div style="font-size:12px; color:#667085;"><span style="display:inline-block; font-size:10px; font-weight:800; letter-spacing:.04em; padding:2px 7px; border-radius:99px; color:#ffffff; background:{{ $item['severity'] === 'critical' ? '#d92d20' : '#dc6803' }}; margin-right:6px;">{{ strtoupper($item['severity']) }}</span>{{ $item['when'] }}@if ($item['done']) · {{ $item['done'] }}@endif</div>
+                    <div style="margin-top:5px; font-size:14px; color:#101828; line-height:1.4;">{{ $item['title'] }}</div>
                 </td>
                 <td style="padding:10px 12px; vertical-align:top; text-align:right; width:1%;"><a href="{{ $item['url'] }}" style="display:inline-block; padding:6px 12px; border-radius:8px; background:#101828; color:#ffffff; font-size:12.5px; font-weight:700; text-decoration:none; white-space:nowrap;">Open</a></td>
             </tr></table>
         @empty
             <p style="margin:8px 0 0; font-size:14px; color:#067647;">Nothing is waiting: every alert has been dealt with.</p>
         @endforelse
+        @if ($morePending > 0)
+            <p style="margin:8px 0 0; font-size:13px; color:#475467;">And {{ $morePending }} more waiting.@if ($link(AlertResource::class)) <a href="{{ AlertResource::getUrl('index') }}" style="color:#0b6bcb; font-weight:700; text-decoration:none;">See all alerts →</a>@endif</p>
+        @endif
 
         {{-- Headline numbers --}}
         {{-- Four in a row; two by two on a phone (mail apps that ignore the phone rule stack them, still readable). --}}
-        <div style="margin:20px -4px 0; font-size:0;">
+        <div style="padding-top:20px; font-size:0;">
             @foreach ($tiles as $i => [$title, $path, $moreIsBad, $note, $noteBad])
-                <div class="mg-tile" style="display:inline-block; width:25%; box-sizing:border-box; padding:0 4px 8px; vertical-align:top;">
+                <div class="mg-tile {{ $i % 2 ? 'mg-tile-r' : 'mg-tile-l' }}" style="display:inline-block; width:25%; box-sizing:border-box; padding:0 {{ $i === count($tiles) - 1 ? 0 : 4 }}px 8px {{ $i === 0 ? 0 : 4 }}px; vertical-align:top;">
                     <div style="{{ $card }} padding:12px 12px 11px;">
                         <div style="font-size:11.5px; color:#667085;">{{ $title }}</div>
                         <div style="margin-top:2px; font-size:24px; font-weight:800; color:#101828;">{{ $n($path) }}</div>
@@ -157,6 +175,23 @@
                 </div>
             @endforeach
         </div>
+
+        {{-- What would raise the score most --}}
+        @if ($raise !== [] && ($score['score'] ?? 100) < 100)
+            <div style="margin-top:12px; padding:14px 16px; border-radius:12px; background:#f8fafc; border:1px solid #eaecf0;">
+                <div style="font-size:14px; font-weight:700; color:#101828;">Raise your score from {{ $score['score'] }}</div>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:4px;">
+                    @foreach ($raise as $item)
+                        <tr>
+                            <td style="padding:8px 10px 0 0; vertical-align:top; width:1%; white-space:nowrap;"><span style="display:inline-block; font-size:11.5px; font-weight:800; padding:2px 7px; border-radius:99px; background:#dcfae6; color:#067647;">+{{ $item['points'] }}</span></td>
+                            <td style="padding:8px 0 0; font-size:13px; line-height:1.45; color:#344054;">
+                                <b style="color:#101828;">{{ $item['problem'] }}</b><br>{{ $item['fix'] }}@if (! empty($item['url'])) <a href="{{ $item['url'] }}" style="color:#0b6bcb; font-weight:700; text-decoration:none; white-space:nowrap;">Fix it →</a>@endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </table>
+            </div>
+        @endif
 
         @unless ($lite)
             {{-- Attacks --}}
@@ -195,15 +230,15 @@
                     @endforeach
                     @if ($get($data, 'mail_in.total') === 0) <td style="background:#eaecf0; height:12px; font-size:0; line-height:0;">&nbsp;</td> @endif
                 </tr></table>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;"><tr>
+                <div style="margin-top:8px;">
                     @foreach ($parts as [$label, $path, $color])
-                        <td style="font-size:12.5px; color:#475467; padding-right:8px;"><span style="display:inline-block; width:8px; height:8px; border-radius:2px; background:{{ $color }}; margin-right:5px;"></span>{{ $label }} <b style="color:#101828;">{{ $n($path) }}</b></td>
+                        <span style="display:inline-block; font-size:12.5px; color:#475467; margin:0 14px 4px 0; white-space:nowrap;"><span style="display:inline-block; width:8px; height:8px; border-radius:2px; background:{{ $color }}; margin-right:5px;"></span>{{ $label }} <b style="color:#101828;">{{ $n($path) }}</b></span>
                     @endforeach
-                </tr></table>
+                </div>
                 @if ($get($data, 'mail_in.delayed') > 0)
                     <p style="margin:6px 0 0; font-size:12.5px; color:#667085;">Of the delayed senders, {{ $n('mail_in.delayed_came_back') }} came back and were let in (real mail servers retry; junk senders rarely do).</p>
                 @endif
-                @if (data_get($data, 'mail_in.refused_why'))
+                @if (array_diff(array_keys((array) data_get($data, 'mail_in.refused_why', [])), ['Other']) !== [])
                     <div style="{{ $sub }}">Why mail was refused</div>
                     {!! $bars((array) data_get($data, 'mail_in.refused_why', []), '#f04438') !!}
                 @endif
@@ -218,12 +253,16 @@
         {{-- Phishing --}}
         <div style="margin-top:22px; padding-top:18px; border-top:1px solid #eaecf0;">
             {!! $sectionHead('Phishing', $link(PhishingMessageResource::class)) !!}
+            @if ($get($data, 'phishing.caught') === 0 && $get($data, 'phishing.still_in_inboxes') === 0)
+                <p style="margin:6px 0 0; font-size:13.5px; color:#475467;">No phishing caught {{ $during }}, and none left in inboxes.</p>
+            @else
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
                 {!! $fact('Phishing emails caught', $n('phishing.caught')) !!}
-                {!! $fact('Moved to Spam', $n('phishing.moved_to_spam')) !!}
-                {!! $fact('Deleted by staff', $n('phishing.deleted_by_staff')) !!}
+                @if ($get($data, 'phishing.moved_to_spam')) {!! $fact('Moved to Spam', $n('phishing.moved_to_spam')) !!} @endif
+                @if ($get($data, 'phishing.deleted_by_staff')) {!! $fact('Deleted by staff', $n('phishing.deleted_by_staff')) !!} @endif
                 {!! $fact('Still in inboxes now', $n('phishing.still_in_inboxes'), $get($data, 'phishing.still_in_inboxes') > 0) !!}
             </table>
+            @endif
         </div>
 
         @unless ($lite)
@@ -233,7 +272,7 @@
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
                     {!! $fact('Emails sent by staff', $n('mail_out.sent')) !!}
                     {!! $fact('Outside recipients', $n('mail_out.outside_recipients')) !!}
-                    @if (data_get($data, 'mail_out.bounced') !== null)
+                    @if (data_get($data, 'mail_out.bounced') !== null && $get($data, 'mail_out.delivered') + $get($data, 'mail_out.bounced') > 0)
                         {!! $fact('Delivered to outside servers', $n('mail_out.delivered')) !!}
                         {!! $fact('Bounced', $n('mail_out.bounced'), $get($data, 'mail_out.bounced') > 0) !!}
                     @endif
@@ -252,13 +291,16 @@
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
                 @unless ($lite)
                     {!! $fact('Accounts that logged in', $n('accounts.logged_in')) !!}
-                    {!! $fact('Logged in from outside '.e($homeName), $n('accounts.from_abroad'), $get($data, 'accounts.from_abroad') > 0) !!}
-                    {!! $fact('First login from a new country', $n('accounts.new_countries'), $get($data, 'accounts.new_countries') > 0) !!}
+                    @if ($get($data, 'accounts.from_abroad')) {!! $fact('Logged in from outside '.e($homeName), $n('accounts.from_abroad'), true) !!} @endif
+                    @if ($get($data, 'accounts.new_countries')) {!! $fact('First login from a new country', $n('accounts.new_countries'), true) !!} @endif
                 @endunless
-                {!! $fact('Accounts locked', $n('accounts.locked_by_guard')) !!}
-                {!! $fact('Passwords changed', $n('accounts.passwords_changed')) !!}
-                {!! $fact('Locked right now', $n('accounts.locked_now')) !!}
+                @if ($get($data, 'accounts.locked_by_guard')) {!! $fact('Locked by MailBosun '.$during, $n('accounts.locked_by_guard')) !!} @endif
+                @if ($get($data, 'accounts.passwords_changed')) {!! $fact('Passwords changed', $n('accounts.passwords_changed')) !!} @endif
+                @if ($get($data, 'accounts.locked_now')) {!! $fact('Still locked now', $n('accounts.locked_now'), true) !!} @endif
             </table>
+            @if ($get($data, 'accounts.from_abroad') + $get($data, 'accounts.new_countries') + $get($data, 'accounts.locked_by_guard') + $get($data, 'accounts.locked_now') === 0)
+                <p style="margin:8px 0 0; font-size:13px; color:#067647;">{{ $lite ? 'Nothing unusual: no accounts locked.' : 'Nothing unusual: no logins from outside '.$homeName.', no new countries, no accounts locked.' }}</p>
+            @endif
             @if ($get($data, 'accounts.unused') > 0)
                 <p style="margin:10px 0 0; padding:10px 12px; border-radius:10px; background:#fffaeb; font-size:13px; color:#93370d;">
                     {{ $n('accounts.unused') }} {{ $get($data, 'accounts.unused') === 1 ? 'account looks' : 'accounts look' }} unused (mail left unopened for months): an easy way in for attackers.
@@ -272,8 +314,8 @@
             <h2 style="{{ $h2 }}">Protection and server health</h2>
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;">
                 {!! $fact('Senders blocked / trusted', $n('protection.senders_blocked').' / '.$n('protection.senders_trusted')) !!}
-                {!! $fact('New forwarders', $n('protection.forwarders_added'), $get($data, 'protection.forwarders_added') > 0) !!}
-                @unless ($lite) {!! $fact('Countries refused', $n('protection.countries_refused')) !!} @endunless
+                @if ($get($data, 'protection.forwarders_added')) {!! $fact('New forwarders (check they are wanted)', $n('protection.forwarders_added'), true) !!} @endif
+                @if (! $lite && $get($data, 'protection.countries_refused')) {!! $fact('Countries refused', $n('protection.countries_refused')) !!} @endif
                 @php
                     $failing = (array) data_get($data, 'health.failing', []);
                     $warnings = (array) data_get($data, 'health.warnings', []);

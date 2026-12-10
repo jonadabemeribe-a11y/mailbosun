@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Guard\DailySummary;
 use App\Guard\Notifier;
+use App\Guard\Server;
 use App\Models\Alert;
 use App\Models\BlockedIp;
 use App\Models\DailyReport;
@@ -66,6 +67,28 @@ class DailySummaryTest extends TestCase
         $this->assertStringContainsString('All clear: nothing needs you', $mail['html']);
         $this->assertStringContainsString('Tuesday 10 November 2026', $mail['html']);
         $this->assertNotNull(DailyReport::query()->where('day', '2026-11-10')->value('sent_at'));
+    }
+
+    public function test_the_morning_email_stays_short_and_has_a_plain_text_copy(): void
+    {
+        $this->fillTenthOfNovember();
+        foreach (range(1, 7) as $i) {
+            Alert::create(['severity' => 'warning', 'type' => 'new_country', 'title' => "Waiting alert {$i}"]);
+        }
+        $this->travelTo(Carbon::parse('2026-11-11 07:05:00', 'Africa/Lagos'));
+
+        app(Notifier::class)->sendDailyReportIfDue();
+        $html = $this->server->mails[0]['html'];
+
+        $this->assertSame(5, substr_count($html, 'Waiting alert '), 'only the first five alerts are listed');
+        $this->assertStringContainsString('And 2 more waiting.', $html);
+        $this->assertStringContainsString('No phishing caught yesterday, and none left in inboxes.', $html);
+        $this->assertStringNotContainsString('Deleted by staff', $html);
+
+        $text = Server::plainText($html);
+        $this->assertStringContainsString('7 things to check', $text);
+        $this->assertMatchesRegularExpression('#Open \(https?://\S+\)#', $text);
+        $this->assertStringNotContainsString('<', $text);
     }
 
     public function test_the_reports_page_shows_today_and_past_days(): void

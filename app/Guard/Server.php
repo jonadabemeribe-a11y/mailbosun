@@ -348,12 +348,40 @@ class Server
     /** @param  array<string, string>  $attachments  file name => contents (a PDF report, for example) */
     public function sendMail(string $to, string $subject, string $html, array $attachments = []): void
     {
-        Mail::html($html, function ($message) use ($to, $subject, $attachments) {
+        Mail::html($html, function ($message) use ($to, $subject, $attachments, $html) {
             $message->to($to)->subject($subject)->from(config('guard.from_address'), config('guard.company').' MailBosun');
+            $message->text(self::plainText($html));
             foreach ($attachments as $name => $contents) {
                 $message->attachData($contents, $name, ['mime' => str_ends_with($name, '.pdf') ? 'application/pdf' : 'application/octet-stream']);
             }
         });
+    }
+
+    /**
+     * A plain-text copy of an HTML email, sent alongside it: spam filters trust mail that has one, and mail apps
+     * that cannot show the designed version (or people who prefer text) still get every line and link.
+     */
+    public static function plainText(string $html): string
+    {
+        $text = preg_replace([
+            '#<head\b.*?</head>#is',
+            '#<(style|script)\b.*?</\1>#is',
+            '#<div[^>]*display:\s*none[^>]*>.*?</div>#is',
+        ], '', $html);
+        $text = preg_replace_callback('#<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>#is', function (array $m): string {
+            $label = trim(strip_tags($m[2]));
+            $href = html_entity_decode($m[1]);
+
+            return $label === '' || $label === $href ? $href : $label.' ('.$href.')';
+        }, $text);
+        // A blank line only before each heading; everything else one line per row or paragraph.
+        $text = preg_replace(['#<h[1-6]\b#i', '#</t[dh]>#i', '#<br\s*/?>|</(tr|p|div|h[1-6]|li|table)>#i'], ["\x01$0", ' ', "\n"], $text);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $lines = array_map(fn (string $line) => trim(preg_replace('/[ \t\x{00A0}]+/u', ' ', $line)), explode("\n", $text));
+
+        $text = preg_replace("/\n{2,}/", "\n", implode("\n", $lines));
+
+        return trim(str_replace("\x01", "\n", $text))."\n";
     }
 
     /** @param  array<string, string>  $args */
