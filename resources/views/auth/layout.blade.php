@@ -8,8 +8,7 @@
     <link rel="icon" href="/icons/favicon-64.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <title>{{ config('guard.company') }} MailBosun</title>
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700&display=swap" rel="stylesheet">
+    <link href="/lib/fonts/inter.css?v=1" rel="stylesheet">
     <style>
         body { margin: 0; min-height: 100vh; padding: 16px; box-sizing: border-box; display: grid; place-items: center; color: #e6e8eb;
             font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; background: #060a14;

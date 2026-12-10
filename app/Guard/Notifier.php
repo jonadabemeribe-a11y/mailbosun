@@ -102,10 +102,8 @@ class Notifier
         $yesterday = $local->copy()->subDay();
         $report = $this->storeSummary($yesterday);
         $previous = DailyReport::query()->where('period', 'day')->where('day', $yesterday->copy()->subDay()->toDateString())->value('data');
-        $html = view('reports.summary', ['data' => $report->data, 'previous' => $previous, 'company' => config('guard.company'), 'url' => config('app.url')])->render();
-
-        $subject = "MailBosun daily summary, {$yesterday->format('j M')}: {$report->data['attacks']['wrong_passwords']} attacks, "
-            ."{$report->data['mail_in']['spam']} spam, {$report->data['mail_in']['refused']} refused, {$report->data['blocks']['automatic']} blocked";
+        $html = $this->summaryEmail($report->data, $previous);
+        $subject = $this->summarySubject($report->data, $yesterday->format('j M'));
         foreach ($this->recipients() as $to) {
             $this->server->sendMail($to, $subject, $html);
         }
@@ -113,6 +111,42 @@ class Notifier
         GuardState::write('daily_report:last', $local->toDateString());
 
         return true;
+    }
+
+    /**
+     * The summary email: its own layout (tables, so every mail app shows it right), with today's security score.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>|null  $previous
+     */
+    private function summaryEmail(array $data, ?array $previous): string
+    {
+        return view('mail.summary', ['data' => $data, 'previous' => $previous, 'company' => config('guard.company'), 'url' => config('app.url'),
+            'score' => app(SecurityScore::class)->calculate()])->render();
+    }
+
+    /**
+     * Straight to the point: whether anything needs someone, then the main numbers.
+     * "MailBosun daily, 10 Nov: All clear · 15 attacks, 1 blocked, 0 phishing".
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function summarySubject(array $data, string $when): string
+    {
+        $open = (int) ($data['alerts']['open_now'] ?? 0);
+        $critical = collect($data['pending'] ?? [])->where('severity', 'critical')->count();
+        $state = match (true) {
+            $critical > 0 => $critical.' critical '.($critical === 1 ? 'alert needs' : 'alerts need').' you',
+            $open > 0 => $open.' '.($open === 1 ? 'thing' : 'things').' to check',
+            default => 'All clear',
+        };
+        $numbers = Edition::lite()
+            ? ($data['phishing']['caught'] ?? 0).' phishing caught'
+            : number_format((int) $data['attacks']['wrong_passwords']).' attacks, '.number_format((int) $data['blocks']['automatic'] + (int) $data['blocks']['by_hand']).' blocked, '.($data['phishing']['caught'] ?? 0).' phishing';
+
+        $period = ['week' => 'weekly', 'month' => 'monthly'][$data['period'] ?? 'day'] ?? 'daily';
+
+        return "MailBosun {$period}, {$when}: {$state} · {$numbers}";
     }
 
     /** Works out (or refreshes) one day's summary and keeps it. */
@@ -161,13 +195,11 @@ class Notifier
         $report = $this->storePeriod($period, $start);
         $previousStart = $period === 'week' ? $start->copy()->subWeek() : $start->copy()->subMonthNoOverflow();
         $previous = DailyReport::query()->where('period', $period)->where('day', $previousStart->toDateString())->value('data');
-        $html = view('reports.summary', ['data' => $report->data, 'previous' => $previous, 'company' => config('guard.company'), 'url' => config('app.url')])->render();
+        $html = $this->summaryEmail($report->data, $previous);
         $pdf = app(ReportPdf::class);
         $attachment = [$pdf->filename($report) => $pdf->render($report, $previous)];
 
-        $what = $period === 'week' ? 'weekly' : 'monthly';
-        $subject = "MailBosun {$what} summary, {$report->data['label']}: {$report->data['attacks']['wrong_passwords']} attacks, "
-            ."{$report->data['mail_in']['spam']} spam, {$report->data['mail_in']['refused']} refused, {$report->data['blocks']['automatic']} blocked";
+        $subject = $this->summarySubject($report->data, $report->data['label']);
         foreach ($this->recipients() as $to) {
             $this->server->sendMail($to, $subject, $html, $attachment);
         }

@@ -18,6 +18,9 @@ class MailOutcomes extends ChartWidget
 
     protected static ?int $sort = 4;
 
+    /** Drawn with the page, not left as an empty box that fills in later (its query is quick). */
+    protected static bool $isLazy = false;
+
     protected int|string|array $columnSpan = ['default' => 'full', 'xl' => 2];
 
     protected static ?string $heading = 'Incoming mail, last 14 days';

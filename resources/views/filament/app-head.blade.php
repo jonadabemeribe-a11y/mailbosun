@@ -17,6 +17,8 @@
     window.addEventListener('appinstalled', function () { window.__mgInstall = null; window.dispatchEvent(new CustomEvent('mg-installed')); });
 
     // On-screen alerts: while MailBosun is open, check every 15 seconds and show a notification for each new critical or warning alert.
+    // The search box shows the shortcut for this computer: Cmd K on a Mac, Ctrl K elsewhere.
+    if (/Mac|iPhone|iPad/.test(navigator.platform || '')) { document.documentElement.classList.add('mg-mac'); }
     window.mgLocalAlerts = function () {
         if (window.__mgLocalTimer || !('Notification' in window) || Notification.permission !== 'granted') { return; }
         var last = 0;

@@ -2,6 +2,7 @@
 
 namespace App\Guard;
 
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
@@ -46,11 +47,69 @@ class Server
         $this->uapi($cpanelUser, 'Email', 'unsuspend_incoming', ['email' => $email]);
     }
 
-    /** Sets a new password for one email account (cPanel checks it is strong enough and says why if not). */
+    /**
+     * Sets a new password for one email account (cPanel checks it is strong enough and says why if not).
+     * The password never goes on a command line, where every account on the server could read it in the
+     * process list: root hands it to WHM's API on standard input; Lite sends it to the server's own
+     * cPanel over its local secure connection, with a token made for this one change and revoked after.
+     */
     public function setPassword(string $cpanelUser, string $email, string $password): void
     {
         [$local, $domain] = explode('@', $email, 2) + [1 => ''];
-        $this->uapi($cpanelUser, 'Email', 'passwd_pop', ['email' => $local, 'domain' => $domain, 'password' => $password]);
+        $args = ['email' => $local, 'domain' => $domain, 'password' => $password];
+        if (Edition::lite()) {
+            $this->cpanelOverHttps('Email', 'passwd_pop', $args);
+
+            return;
+        }
+        if (! AccountFiles::validUser($cpanelUser)) {
+            throw new RuntimeException('Not a valid cPanel account name.');
+        }
+        $result = json_decode($this->run(['whmapi1', '--input=json', '--output=json', 'uapi_cpanel'],
+            input: json_encode(['cpanel.user' => $cpanelUser, 'cpanel.module' => 'Email', 'cpanel.function' => 'passwd_pop'] + $args)), true);
+        if (! ($result['metadata']['result'] ?? false) || ! ($result['data']['uapi']['status'] ?? false)) {
+            throw new RuntimeException('uapi Email::passwd_pop failed: '.json_encode($result['data']['uapi']['errors'] ?? $result['metadata']['reason'] ?? 'no answer'));
+        }
+    }
+
+    /**
+     * One cPanel API call as this account (Lite), sent over https://127.0.0.1:2083 so its values stay off
+     * the command line. The token is full-access for this account only, lives at most 10 minutes and is
+     * revoked as soon as the call is done, whether it worked or not.
+     *
+     * @param  array<string, string>  $args
+     */
+    private function cpanelOverHttps(string $module, string $function, array $args): mixed
+    {
+        $name = 'mailbosun-'.bin2hex(random_bytes(6));
+        $created = $this->uapi('', 'Tokens', 'create_full_access', ['name' => $name, 'expires_at' => (string) (time() + 600)]);
+        $token = (string) ($created['token'] ?? '');
+        if ($token === '') {
+            throw new RuntimeException('cPanel did not give MailBosun a token for the change.');
+        }
+        try {
+            // The certificate on 127.0.0.1 is the server's own (named for its host, not for 127.0.0.1); the
+            // request never leaves the server.
+            $response = Http::withoutVerifying()->timeout(30)->asForm()
+                ->withHeaders(['Authorization' => 'cpanel '.$this->accountName().':'.$token])
+                ->post("https://127.0.0.1:2083/execute/{$module}/{$function}", $args);
+            $result = $response->json();
+            if (! $response->successful() || ! ($result['status'] ?? false)) {
+                throw new RuntimeException("uapi {$module}::{$function} failed: ".json_encode($result['errors'] ?? 'HTTP '.$response->status()));
+            }
+
+            return $result['data'] ?? null;
+        } finally {
+            $this->run(['uapi', '--output=json', 'Tokens', 'revoke', 'name='.$name], allowFailure: true);
+        }
+    }
+
+    /** The cPanel account MailBosun Lite runs as. */
+    private function accountName(): string
+    {
+        $name = function_exists('posix_getpwuid') ? (posix_getpwuid(posix_geteuid())['name'] ?? '') : '';
+
+        return $name !== '' ? $name : get_current_user();
     }
 
     /** Ends every open phone, Outlook and webmail session of the account. */

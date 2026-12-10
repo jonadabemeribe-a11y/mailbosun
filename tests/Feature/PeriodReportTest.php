@@ -41,7 +41,7 @@ class PeriodReportTest extends TestCase
 
         $mail = $this->server->mails[0];
         $this->assertSame('ict@example.com', $mail['to']);
-        $this->assertStringStartsWith('MailBosun weekly summary, Week of 9 to 15 November 2026: 0 attacks, 2 spam', $mail['subject']);
+        $this->assertStringStartsWith('MailBosun weekly, Week of 9 to 15 November 2026: All clear · 0 attacks', $mail['subject']);
         $this->assertSame(['mailbosun-weekly-report-2026-11-09.pdf'], array_keys($mail['attachments']));
         $this->assertGreaterThan(1000, $mail['attachments']['mailbosun-weekly-report-2026-11-09.pdf']);
         $this->assertSame('week', DailyReport::query()->whereNotNull('sent_at')->sole()->period);

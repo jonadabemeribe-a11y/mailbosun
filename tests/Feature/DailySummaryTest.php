@@ -62,7 +62,8 @@ class DailySummaryTest extends TestCase
         $this->assertFalse(app(Notifier::class)->sendDailyReportIfDue(), 'once a day');
 
         $mail = $this->server->mails[0];
-        $this->assertSame('MailBosun daily summary, 10 Nov: 15 attacks, 1 spam, 1 refused, 1 blocked', $mail['subject']);
+        $this->assertSame('MailBosun daily, 10 Nov: All clear · 15 attacks, 1 blocked, 0 phishing', $mail['subject']);
+        $this->assertStringContainsString('All clear: nothing needs you', $mail['html']);
         $this->assertStringContainsString('Tuesday 10 November 2026', $mail['html']);
         $this->assertNotNull(DailyReport::query()->where('day', '2026-11-10')->value('sent_at'));
     }

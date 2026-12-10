@@ -2,9 +2,11 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\InitialsAvatar;
 use App\Filament\Search\MailGuardSearch;
 use App\Guard\Edition;
 use App\Http\Middleware\RequireTwoFactor;
+use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -40,7 +42,13 @@ class AdminPanelProvider extends PanelProvider
             ->favicon('/icons/favicon-64.png')
             // A dark security command centre: deep navy, sky-blue accent, calm status colours.
             ->colors(['primary' => Color::Sky, 'danger' => Color::Red, 'warning' => Color::Amber, 'success' => Color::Emerald, 'info' => Color::Indigo, 'gray' => Color::Slate])
-            ->font('Inter')
+            // Served from MailBosun itself: no outside font site to wait for.
+            ->font('Inter', url: '/lib/fonts/inter.css?v=1', provider: LocalFontProvider::class)
+            ->defaultAvatarProvider(InitialsAvatar::class)
+            // Moving between pages swaps only the content (no blank reload of the whole screen); the full-screen
+            // live map and file downloads still open as whole pages.
+            ->spa()
+            ->spaUrlExceptions(['*/live', '*/reports/pdf*'])
             ->darkMode(true, true)
             ->sidebarCollapsibleOnDesktop()
             // The top-bar search finds records and menu pages; Ctrl+K (Cmd+K on a Mac) jumps to it.

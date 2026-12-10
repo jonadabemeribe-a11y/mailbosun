@@ -12,6 +12,9 @@ class LiveAlerts extends TableWidget
 {
     protected static ?int $sort = 3;
 
+    /** Drawn with the page, not left as an empty box that fills in later (its query is quick). */
+    protected static bool $isLazy = false;
+
     protected int|string|array $columnSpan = 'full';
 
     protected static ?string $heading = 'Live alerts';

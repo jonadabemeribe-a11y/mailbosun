@@ -20,6 +20,9 @@ class LoginCountries extends ChartWidget
 
     protected static ?int $sort = 5;
 
+    /** Drawn with the page, not left as an empty box that fills in later (its query is quick). */
+    protected static bool $isLazy = false;
+
     protected int|string|array $columnSpan = ['default' => 'full', 'lg' => 1];
 
     protected static ?string $heading = 'Logins by country, last 24 hours';

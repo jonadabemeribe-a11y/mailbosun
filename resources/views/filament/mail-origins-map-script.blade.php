@@ -13,9 +13,9 @@
             s.src = src; s.onload = resolve; s.onerror = reject;
             document.head.appendChild(s);
         });
-        return () => loading ??= load('https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js')
-            .then(() => load('https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js'))
-            .then(() => fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json').then(r => r.json()));
+        return () => loading ??= load('/lib/d3.min.js?v=7.9.0')
+            .then(() => load('/lib/topojson-client.min.js?v=3.1.0'))
+            .then(() => fetch('/lib/countries-110m.json?v=2.0.2').then(r => r.json()));
     })();
 
     window.mailLiveMap = (initial, options) => {
@@ -86,6 +86,19 @@
             testMessage: '',
             testFailed: false,
 
+            // Everything that keeps running (timers, observers, the animation) is stopped by destroy() when the
+            // map leaves the page, e.g. moving to another page without a reload: no polling for a page that is gone.
+            stopped: false,
+            running: [],
+            observers: [],
+
+            destroy() {
+                this.stopped = true;
+                this.running.forEach(clearInterval);
+                this.observers.forEach(o => o.disconnect());
+                clearTimeout(this.resizeTimer); clearTimeout(this.alertTimer); clearTimeout(this.sleepTimer); clearInterval(this.tvCycle);
+            },
+
             init() {
                 for (const m of initial.feed || []) { this.remember(m); this.feed.push({ ...m, fresh: false }); }
                 const stored = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
@@ -95,8 +108,7 @@
                 this.view = stored('mgl-view') === 'flat' ? 'flat' : 'globe';
                 this.follow = stored('mgl-follow') !== 'off';
                 this.tick();
-                setInterval(() => this.tick(), 1000);
-                setInterval(() => this.poll(), 2000);
+                this.running.push(setInterval(() => this.tick(), 1000), setInterval(() => this.poll(), 2000));
                 document.addEventListener('fullscreenchange', () => { this.isFullscreen = !!document.fullscreenElement; });
                 this.$watch('feedOpen', () => this.resized(true));
                 // The header's real height places the feed and everything drawn over the map just below it,
@@ -110,7 +122,8 @@
                         headHeight = h;
                     };
                     setHead();
-                    new ResizeObserver(setHead).observe(this.$refs.top);
+                    this.observers.push(new ResizeObserver(setHead));
+                    this.observers.at(-1).observe(this.$refs.top);
                 }
                 if (options.page) {
                     document.addEventListener('keydown', (e) => {
@@ -127,12 +140,13 @@
                     if (new URLSearchParams(location.search).get('tv') === '1') { this.setTv(true); }
                 }
                 window.mailMapLibs().then((world) => {
+                    if (this.stopped) { return; }
                     this.world = world;
                     this.build();
                     this.gSetup(world);
-                    new ResizeObserver(() => this.resized()).observe(this.$refs.frame);
-                    setInterval(() => this.drawGlow(), 3000);
-                    setInterval(() => this.drawNight(), 60000);
+                    this.observers.push(new ResizeObserver(() => this.resized()));
+                    this.observers.at(-1).observe(this.$refs.frame);
+                    this.running.push(setInterval(() => this.drawGlow(), 3000), setInterval(() => this.drawNight(), 60000));
                     requestAnimationFrame((t) => this.frame(t));
                 }).catch(() => { this.failed = true; });
             },
@@ -358,6 +372,7 @@
             // One clock for everything: flights, the launch queue and the replay all move by the same (pausable,
             // speed-adjusted) time. A hidden tab pauses it; coming back, things carry on instead of jumping.
             frame(now) {
+                if (this.stopped) { return; } // the map has left the page
                 const dt = Math.min(100, now - (engine.last || now));
                 engine.last = now;
                 if (!this.paused) {
@@ -382,7 +397,7 @@
                 }
                 // The globe is redrawn every frame (it can be turned by hand even while paused).
                 if (this.view === 'globe' && engine.g) { this.gDraw(dt); }
-                requestAnimationFrame((t) => this.frame(t));
+                if (!this.stopped) { requestAnimationFrame((t) => this.frame(t)); }
             },
 
             // ---- The globe ------------------------------------------------------------------------------
