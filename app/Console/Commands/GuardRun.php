@@ -25,12 +25,14 @@ use App\Guard\OutgoingFlow;
 use App\Guard\PasswordRule;
 use App\Guard\PhishingScanner;
 use App\Guard\Protections;
+use App\Guard\Scratch;
 use App\Guard\SecurityScore;
 use App\Guard\SenderReputation;
 use App\Guard\Settings;
 use App\Guard\SmartGreylist;
 use App\Guard\SpamDigest;
 use App\Guard\SpamPrefs;
+use App\Guard\StorageWatch;
 use App\Guard\UnusedAccounts;
 use App\Models\Alert;
 use App\Models\GuardAction;
@@ -56,7 +58,7 @@ use Throwable;
 class GuardRun extends Command
 {
     /** Steps built on the server's logs, firewall or server-wide settings. */
-    public const NOT_IN_LITE = ['logs', 'ip_defense', 'reputation', 'greylist_trust', 'countries', 'login_check', 'delivery'];
+    public const NOT_IN_LITE = ['storage', 'logs', 'ip_defense', 'reputation', 'greylist_trust', 'countries', 'login_check', 'delivery'];
 
     public function handle(Settings $settings, LogReader $reader, LogParser $parser, Detector $detector, MailFlow $flow, ActionRunner $actions, ConfigScanner $config, PhishingScanner $phishing, PasswordRule $passwords, Protections $protections, Notifier $notifier): int
     {
@@ -74,6 +76,8 @@ class GuardRun extends Command
         $settings->fresh();
         app(Accounts::class)->fresh();
         $steps = [
+            'scratch' => fn () => Scratch::clear(),
+            'storage' => fn () => ! config('guard.storage_watch') ? null : $this->every('storage', 30, fn () => app(StorageWatch::class)->check()),
             'domains' => fn () => $this->every('domains', 60, fn () => app(AccountDiscovery::class)->scan()),
             'config' => fn () => $this->every('config', 5, fn () => $config->scan()),
             'logs' => fn () => $this->readLogs($reader, $parser, $detector, $flow),

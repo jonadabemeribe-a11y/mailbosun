@@ -120,4 +120,20 @@ class ConfigScannerTest extends TestCase
         $this->assertSame('outside_identity', $alert->type);
         $this->assertStringContainsString('wjarvisr11@gmail.com', $alert->title);
     }
+
+    public function test_webmail_databases_are_copied_into_mailbosuns_own_scratch_folder_and_removed(): void
+    {
+        config(['guard.paths.scratch' => "{$this->root}/scratch"]);
+        $pdo = new \PDO('sqlite:'."{$this->root}/home/exampleco/etc/example-co.test/ada.obi.rcube.db");
+        $pdo->exec('CREATE TABLE identities (identity_id integer primary key, del tinyint default 0, name text, email text, "reply-to" text, bcc text)');
+        unset($pdo);
+        $inSharedTemp = fn () => glob(sys_get_temp_dir().'/mb-rcube*') ?: [];
+        $before = $inSharedTemp();
+
+        app(ConfigScanner::class)->scan();
+
+        $this->assertDirectoryExists("{$this->root}/scratch");
+        $this->assertSame([], glob("{$this->root}/scratch/*"));
+        $this->assertSame($before, $inSharedTemp());
+    }
 }

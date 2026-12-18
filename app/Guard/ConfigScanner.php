@@ -192,7 +192,7 @@ class ConfigScanner
             if ($data === null) {
                 continue;
             }
-            $db = tempnam(sys_get_temp_dir(), 'mb-rcube');
+            $db = Scratch::file('mb-rcube');
             try {
                 file_put_contents($db, $data);
                 $pdo = new PDO('sqlite:'.$db, null, null, [PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY, PDO::ATTR_TIMEOUT => 2]);
@@ -201,7 +201,7 @@ class ConfigScanner
                 continue;
             } finally {
                 $pdo = null;
-                @unlink($db);
+                Scratch::delete($db);
             }
 
             $summary = collect($rows)->map(fn (array $r) => trim("{$r['name']} <{$r['email']}>".($r['reply_to'] ? " reply-to {$r['reply_to']}" : '').($r['bcc'] ? " bcc {$r['bcc']}" : '')))->implode("\n");

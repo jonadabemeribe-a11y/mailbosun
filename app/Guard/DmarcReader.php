@@ -141,7 +141,7 @@ class DmarcReader
 
     private function unzip(string $data): string
     {
-        $temp = tempnam(sys_get_temp_dir(), 'dmarc');
+        $temp = Scratch::file('dmarc');
         file_put_contents($temp, $data);
         $zip = new ZipArchive;
         try {

@@ -83,6 +83,9 @@ return [
     // The daily health check contacts outside servers (off in tests).
     'health_checks' => (bool) env('GUARD_HEALTH_CHECKS', true),
 
+    // Every 30 minutes: warn when the main disk or the temporary storage is 80% full (App\Guard\StorageWatch).
+    'storage_watch' => (bool) env('GUARD_STORAGE_WATCH', true),
+
     // Download DB-IP's free location database each month (off in tests).
     'location_updates' => (bool) env('GUARD_LOCATION_UPDATES', true),
 

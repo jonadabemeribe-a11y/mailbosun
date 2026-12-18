@@ -35,6 +35,7 @@
         <env name="GUARD_ALERT_EMAILS" value="security@example-co.test"/>
         <env name="GUARD_LOCATION_UPDATES" value="false"/>
         <env name="GUARD_HEALTH_CHECKS" value="false"/>
+        <env name="GUARD_STORAGE_WATCH" value="false"/>
         <env name="GUARD_ACTION_WAIT" value="0"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

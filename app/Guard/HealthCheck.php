@@ -71,12 +71,7 @@ class HealthCheck
 
         // 4. The server itself (not in Lite: a shared server's disk and queue belong to the host).
         if (! Edition::lite()) {
-            $free = @disk_free_space('/');
-            $total = @disk_total_space('/');
-            if ($free !== false && $total) {
-                $share = $free / $total;
-                $record('Disk space', 'Server', $share < 0.05 ? 'fail' : ($share < 0.15 ? 'warn' : 'ok'), round($free / 1e9).' GB free ('.round($share * 100).'%)');
-            }
+            // Disk and temporary storage are watched every 30 minutes by StorageWatch.
             try {
                 $queue = (int) trim(Process::timeout(30)->env(['PATH' => '/usr/sbin:/usr/bin:/sbin:/bin'])->run(['exim', '-bpc'])->output());
                 $record('Mail queue', 'Server', $queue > 200 ? 'fail' : ($queue > 50 ? 'warn' : 'ok'), "{$queue} emails waiting to go out");
@@ -85,7 +80,8 @@ class HealthCheck
             }
         }
 
-        foreach (Check::query()->where('status', 'fail')->get() as $failed) {
+        // Storage raises its own alerts (StorageWatch).
+        foreach (Check::query()->where('status', 'fail')->whereNotIn('check', ['Disk space', 'Temporary storage'])->get() as $failed) {
             $this->alerts->raise('warning', 'health', null, "Health check: {$failed->check}: {$failed->detail}", [], null, null, 'health:'.$failed->check);
         }
 
