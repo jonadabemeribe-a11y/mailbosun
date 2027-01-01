@@ -98,12 +98,14 @@ class ScreenTest extends TestCase
         $this->signedIn();
         $this->mailbox('active.one');
         $this->mailbox('old.hack', ['login_suspended' => true]);
-        $this->mailbox('guarded', ['login_suspended' => true, 'locked_by_guard' => true]);
+        $this->mailbox('guarded', ['login_suspended' => true, 'locked_by_guard' => true, 'locked_reason' => 'Mass sending']);
+        $this->mailbox('expired', ['login_suspended' => true, 'locked_by_guard' => true, 'locked_reason' => Mailbox::PASSWORD_EXPIRED]);
 
         Livewire::test(KeyNumbers::class)
-            ->assertSee('1 active · 2 locked (1 by MailBosun)')
-            ->assertSee('1 locked by MailBosun, 1 from before')
-            ->assertSeeHtml('/mailboxes?tableFilters%5Blocked%5D%5Bvalue%5D=1')
+            ->assertSee('1 active · 3 locked')
+            ->assertSee('1 locked after a possible break-in')
+            ->assertSee('1 waiting for a new password')
+            ->assertSeeHtml('/mailboxes?tableFilters%5Block_kind%5D%5Bvalue%5D=break_in')
             ->assertSeeHtml('/sent-messages?tableFilters%5Btoday%5D%5BisActive%5D=1');
     }
 

@@ -40,7 +40,7 @@ class PasswordRule
                     continue;
                 }
                 $alert = $this->alerts->raise('info', 'password_expired', $mailbox, "{$mailbox->email} was locked: its password was not changed in time", ['deadline' => $deadline->toDateString()]);
-                $this->locker->lock($mailbox, 'Password expired (not changed in time)', $alert, automatic: false);
+                $this->locker->lock($mailbox, Mailbox::PASSWORD_EXPIRED, $alert, automatic: false);
                 $locked++;
             } elseif ($daysLeft <= (int) $this->settings->get('rotation_reminder_days') && ! $mailbox->last_reminder_on?->isToday()) {
                 $this->server->sendMail($mailbox->email, "Change your email password by {$deadline->format('j M Y')}", $this->reminder($mailbox, $deadline, $daysLeft));

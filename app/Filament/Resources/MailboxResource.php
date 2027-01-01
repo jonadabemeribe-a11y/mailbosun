@@ -47,7 +47,11 @@ class MailboxResource extends Resource
     {
         return match (true) {
             $mailbox->login_suspended && $mailbox->incoming_suspended => 'Suspended completely',
-            $mailbox->locked_by_guard => 'Locked by MailBosun',
+            $mailbox->locked_by_guard => match (Mailbox::lockKind($mailbox->locked_reason)) {
+                'password' => 'Waiting for a new password',
+                'person' => 'Locked by hand',
+                default => 'Locked: possible break-in',
+            },
             $mailbox->login_suspended => 'Locked (before MailBosun)',
             $mailbox->incoming_suspended => 'Not receiving mail',
             $mailbox->outgoing_suspended => 'Sending held',
@@ -131,6 +135,9 @@ class MailboxResource extends Resource
             ->filters([
                 Tables\Filters\TernaryFilter::make('locked')->label('Locked')
                     ->queries(true: fn (Builder $q) => $q->where('login_suspended', true), false: fn (Builder $q) => $q->where('login_suspended', false)),
+                Tables\Filters\SelectFilter::make('lock_kind')->label('Why MailBosun locked it')
+                    ->options(['break_in' => 'Possible break-in (needs attention)', 'password' => 'Password expired', 'person' => 'Locked by hand'])
+                    ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null) ? $query->lockedFor($data['value']) : $query),
                 Tables\Filters\TernaryFilter::make('incoming_suspended')->label('Receiving mail')
                     ->trueLabel('Not receiving')->falseLabel('Receiving'),
                 Tables\Filters\TernaryFilter::make('is_shared')->label('Shared accounts'),

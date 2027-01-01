@@ -7,11 +7,18 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /** One email account on the server (e.g. john.doe@example.com), with what MailBosun knows about it. */
 class Mailbox extends Model
 {
     protected $guarded = ['id'];
+
+    /** Why PasswordRule locks an account: routine, it only waits for a new password. */
+    public const PASSWORD_EXPIRED = 'Password expired (not changed in time)';
+
+    /** How the reasons of locks a person asked for on the screen begin. */
+    private const BY_HAND = ['Locked from', 'Suspended from', 'Suspended completely from'];
 
     protected function casts(): array
     {
@@ -62,6 +69,33 @@ class Mailbox extends Model
     public function changes(): HasMany
     {
         return $this->hasMany(ConfigChange::class);
+    }
+
+    /**
+     * What kind of lock a reason stands for: "password" (expired, routine), "person" (locked by hand) or
+     * "break_in" (guessed password, forbidden country, mass sending, "that was not me"). A reason it does
+     * not know counts as a break-in, so nothing serious is ever filed as routine.
+     */
+    public static function lockKind(?string $reason): string
+    {
+        return match (true) {
+            $reason === self::PASSWORD_EXPIRED => 'password',
+            Str::startsWith((string) $reason, self::BY_HAND) => 'person',
+            default => 'break_in',
+        };
+    }
+
+    /** Accounts MailBosun locked, of one kind (see lockKind). Suspended completely = dealt with, so left out. */
+    public function scopeLockedFor(Builder $query, string $kind): void
+    {
+        $query->where('locked_by_guard', true)->where('incoming_suspended', false);
+        $byHand = fn (Builder $q) => collect(self::BY_HAND)->each(fn (string $start) => $q->orWhere('locked_reason', 'like', $start.'%'));
+        match ($kind) {
+            'password' => $query->where('locked_reason', self::PASSWORD_EXPIRED),
+            'person' => $query->where($byHand),
+            default => $query->where(fn (Builder $q) => $q->whereNull('locked_reason')
+                ->orWhere(fn (Builder $known) => $known->where('locked_reason', '!=', self::PASSWORD_EXPIRED)->whereNot($byHand))),
+        };
     }
 
     public function scopeActive(Builder $query): void

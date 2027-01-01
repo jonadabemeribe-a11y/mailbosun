@@ -67,7 +67,8 @@ class KeyNumbers extends Widget
         $accounts = Mailbox::query()->active();
         $total = (clone $accounts)->count();
         $locked = (clone $accounts)->where('login_suspended', true)->count();
-        $lockedByGuard = (clone $accounts)->where('locked_by_guard', true)->count();
+        $breakIns = (clone $accounts)->lockedFor('break_in')->count();
+        $expired = (clone $accounts)->lockedFor('password')->count();
         $oldPasswords = (clone $accounts)->where('login_suspended', false)
             ->where(fn ($q) => $q->whereNull('password_changed_on')->orWhere('password_changed_on', '<', today()->subDays(60)))->count();
 
@@ -120,13 +121,15 @@ class KeyNumbers extends Widget
             ],
             [
                 'label' => 'Email accounts', 'icon' => 'heroicon-o-users', 'value' => $total,
-                'sub' => $total - $locked.' active · '.$locked.' locked'.($lockedByGuard ? " ({$lockedByGuard} by MailBosun)" : ''), 'tone' => $lockedByGuard ? 'bad' : '',
+                'sub' => $total - $locked.' active · '.$locked.' locked', 'tone' => $breakIns ? 'bad' : '',
                 'url' => MailboxResource::getUrl('index'),
                 'extra' => [
                     ['text' => $oldPasswords.' '.str('password')->plural($oldPasswords).' over 2 months old', 'tone' => $oldPasswords ? 'warn' : 'good',
                         'url' => MailboxResource::getUrl('index', ['tableFilters' => ['old_password' => ['isActive' => '1'], 'locked' => ['value' => '0']]])],
-                    ['text' => $lockedByGuard ? "{$lockedByGuard} locked by MailBosun, ".($locked - $lockedByGuard).' from before' : 'All locks from before MailBosun', 'tone' => $lockedByGuard ? 'bad' : '',
-                        'url' => MailboxResource::getUrl('index', ['tableFilters' => ['locked' => ['value' => '1']]])],
+                    ['text' => $breakIns ? $breakIns.' locked after a possible break-in' : 'No account locked for a break-in', 'tone' => $breakIns ? 'bad' : 'good',
+                        'url' => MailboxResource::getUrl('index', ['tableFilters' => $breakIns ? ['lock_kind' => ['value' => 'break_in']] : ['locked' => ['value' => '1']]])],
+                    ...($expired ? [['text' => $expired.' waiting for a new password', 'tone' => '',
+                        'url' => MailboxResource::getUrl('index', ['tableFilters' => ['lock_kind' => ['value' => 'password']]])]] : []),
                 ],
             ],
         ];

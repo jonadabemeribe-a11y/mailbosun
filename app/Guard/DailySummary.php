@@ -144,6 +144,8 @@ class DailySummary
                 'new_countries' => $between(Alert::query()->where('type', 'new_country'), 'created_at')->count(),
                 'locked_by_guard' => $between(GuardAction::query()->whereIn('type', ['lock', 'suspend_all'])->where('status', 'done'), 'executed_at')->count()
                     + $between(Alert::query()->where('action_taken', 'Account locked and logged out everywhere'), 'created_at')->count(),
+                'locked_break_in' => Mailbox::query()->active()->lockedFor('break_in')->count(),
+                'locked_password' => Mailbox::query()->active()->lockedFor('password')->count(),
                 'locked_now' => Mailbox::query()->active()->where('login_suspended', true)->count(),
                 'unused' => Mailbox::query()->tap(fn ($q) => UnusedAccounts::scope($q, app(UnusedAccounts::class)->days()))->count(),
                 'unused_url' => MailboxResource::getUrl('index', ['tableFilters' => ['unused' => ['isActive' => true]]]),

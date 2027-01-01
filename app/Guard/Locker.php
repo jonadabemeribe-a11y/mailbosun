@@ -27,6 +27,11 @@ class Locker
             return false;
         }
         if ($mailbox->locked_by_guard) {
+            // A break-in seen on an account already locked for a routine reason: it now deserves attention.
+            if (Mailbox::lockKind($reason) === 'break_in' && Mailbox::lockKind($mailbox->locked_reason) !== 'break_in') {
+                $mailbox->forceFill(['locked_reason' => $reason, 'locked_at' => now()])->save();
+            }
+
             return true;
         }
 

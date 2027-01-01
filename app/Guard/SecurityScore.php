@@ -80,8 +80,12 @@ class SecurityScore
 
         // Accounts.
         $accounts = Mailbox::query()->whereNull('removed_at');
-        $taken = (clone $accounts)->where('locked_by_guard', true)->count();
-        $add('Accounts', "{$taken} account".($taken === 1 ? ' was' : 's were').' locked by MailBosun as possibly taken over', 'Have ICT set a new password in cPanel for each; that unlocks it.', min(15, $taken * 5), $url(fn () => MailboxResource::getUrl('index')));
+        $lockedUrl = fn (string $kind) => $url(fn () => MailboxResource::getUrl('index', ['tableFilters' => ['lock_kind' => ['value' => $kind]]]));
+        $taken = (clone $accounts)->lockedFor('break_in')->count();
+        $add('Accounts', "{$taken} account".($taken === 1 ? '' : 's').' locked after a possible break-in', 'Check what happened, then set a new password for each; that unlocks it.', min(15, $taken * 5), $lockedUrl('break_in'));
+        // Already safe: nobody can log in. Only a small reminder that people are waiting.
+        $expired = (clone $accounts)->lockedFor('password')->count();
+        $add('Accounts', "{$expired} account".($expired === 1 ? '' : 's').' waiting for a new password (expired, not a break-in)', 'Set a new password for people who still work here, and suspend completely the accounts of those who left.', min(3, $expired), $lockedUrl('password'));
         $outside = Forwarder::query()->where('outside', true)->count();
         $add('Accounts', "{$outside} address".($outside === 1 ? ' forwards' : 'es forward').' mail outside the company', 'Check each forwarder is wanted; remove the rest.', min(9, $outside * 3), $url(fn () => ForwarderResource::getUrl('index')));
         $unused = Mailbox::query()->tap(fn (Builder $q) => UnusedAccounts::scope($q, app(UnusedAccounts::class)->days()))->count();

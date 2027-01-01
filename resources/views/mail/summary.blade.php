@@ -296,7 +296,9 @@
                 @endunless
                 @if ($get($data, 'accounts.locked_by_guard')) {!! $fact('Locked by MailBosun '.$during, $n('accounts.locked_by_guard')) !!} @endif
                 @if ($get($data, 'accounts.passwords_changed')) {!! $fact('Passwords changed', $n('accounts.passwords_changed')) !!} @endif
-                @if ($get($data, 'accounts.locked_now')) {!! $fact('Still locked now', $n('accounts.locked_now'), true) !!} @endif
+                @if ($get($data, 'accounts.locked_now')) {!! $fact('Still locked now', $n('accounts.locked_now')) !!} @endif
+                @if ($get($data, 'accounts.locked_break_in')) {!! $fact('&nbsp;&nbsp;after a possible break-in', $n('accounts.locked_break_in'), true) !!} @endif
+                @if ($get($data, 'accounts.locked_password')) {!! $fact('&nbsp;&nbsp;waiting for a new password', $n('accounts.locked_password')) !!} @endif
             </table>
             @if ($get($data, 'accounts.from_abroad') + $get($data, 'accounts.new_countries') + $get($data, 'accounts.locked_by_guard') + $get($data, 'accounts.locked_now') === 0)
                 <p style="margin:8px 0 0; font-size:13px; color:#067647;">{{ $lite ? 'Nothing unusual: no accounts locked.' : 'Nothing unusual: no logins from outside '.$homeName.', no new countries, no accounts locked.' }}</p>
